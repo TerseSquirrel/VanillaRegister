@@ -186,6 +186,7 @@ async function seedFirstVisit() {
 
 let accounts = []; // sorted by name: [{ id, name, created }]
 let account = null; // the account on screen; null once every account is deleted
+let otherEntries = []; // every other account's entries, in register order: suggestions and autofill draw on them too
 
 function sortAccounts() {
   accounts.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.created - b.created);
@@ -211,8 +212,16 @@ async function openAccount(id) {
   selectedIds = new Set();
   entries = [];
   checkpoints = [];
+  otherEntries = [];
   if (account) {
-    const [loaded, cps] = await Promise.all([byAccount(STORE, account.id), byAccount(CHECKPOINTS, account.id)]);
+    const [loaded, cps, all] = await Promise.all([
+      byAccount(STORE, account.id),
+      byAccount(CHECKPOINTS, account.id),
+      request(db.transaction(STORE).objectStore(STORE).getAll()),
+    ]);
+    otherEntries = all
+      .filter((e) => e.account !== account.id)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
     entries = loaded.map((e) => {
       const fixed = withPayee(e);
       return fixed.status === normalStatus(fixed.status) ? fixed : { ...fixed, status: normalStatus(fixed.status) };
@@ -672,9 +681,10 @@ function button(icon, label, onClick) {
 
 // Fill a datalist with the values of one field used two or more times: most used first, then most recent,
 // spelled as last entered. Matching ignores case and surrounding space.
+// Every account counts toward the suggestions; the current account's entries come last, so its spelling wins.
 function fillSuggestions(listId, field, minCount = 2) {
   const seen = new Map(); // key -> { text, count, last }
-  entries.forEach((e, i) => {
+  [...otherEntries, ...entries].forEach((e, i) => {
     const text = (e[field] || "").trim();
     if (!text) return;
     const key = text.toLowerCase();
@@ -696,11 +706,13 @@ function refreshSuggestions() {
   fillSuggestions("category-list", "category", 1);
 }
 
-// Picking a known payee fills the amount, notes and category from the latest entry with it, only where still empty.
+// Picking a known payee fills the amount, notes and category from the latest entry with it, only where still empty:
+// the latest in this account, or, if it has none, the latest in any other account.
 function autofillFrom(payee, debit, credit, notes, category, excludeId = null) {
   const key = payee.value.trim().toLowerCase();
   if (!key) return;
-  const last = entries.findLast((e) => e.id !== excludeId && e.payee.trim().toLowerCase() === key);
+  const match = (e) => e.id !== excludeId && (e.payee ?? "").trim().toLowerCase() === key;
+  const last = entries.findLast(match) ?? otherEntries.findLast(match);
   if (!last) return;
   if (!debit.value && !credit.value) {
     if (last.debit) debit.value = centsToInput(last.debit);

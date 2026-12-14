@@ -2,7 +2,7 @@
 
 A plain checkbook register in the browser. It's written in plain HTML, CSS and JavaScript, with no framework, no build step and no server.
 
-**Try it:** https://tersesquirrel-dev.github.io/VanillaRegister/
+**Try it:** https://tersesquirrel.com/VanillaRegister/
 
 ![Vanilla Register on a first visit](docs/screenshot.png)
 

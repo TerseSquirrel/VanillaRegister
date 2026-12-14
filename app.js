@@ -204,7 +204,8 @@ function signClass(cents) {
 }
 
 function setAmount(el, cents) {
-  el.textContent = formatCents(cents);
+  // Totals only: "$1,234.56", "-$349.45". Register cells stay bare numbers.
+  el.textContent = (cents < 0 ? "-$" : "$") + formatCents(Math.abs(cents));
   el.classList.toggle("negative", cents < 0);
   el.classList.toggle("positive", cents > 0);
 }

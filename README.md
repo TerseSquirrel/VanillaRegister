@@ -11,6 +11,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 - Keeps a running balance, plus a **Current Balance** (entries up to today) and a **Future Balance** (all entries).
 - Each entry is **F** (future, not yet reconciled) or **R** (reconciled). Past entries still marked F are flagged, and the status bar counts them.
 - Double-click a row to edit it. Right-click a row to duplicate it, delete it or mark it.
+- Quick entry: Description and Notes suggest anything used twice or more, and picking a description fills in its last amount and notes.
 - Click, drag, Shift-click or Ctrl/⌘-click to highlight several rows, then act on them all from the right-click menu.
 - The title is editable (click the pencil), and the browser tab shows it.
 

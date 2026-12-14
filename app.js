@@ -1356,6 +1356,18 @@ $("new-entry").addEventListener("keydown", (ev) => {
 });
 $("in-date").value = todayString();
 
+// The date fields hide their calendar icon to fit the Date column, so a click opens the picker.
+document.addEventListener("click", (ev) => {
+  const input = ev.target.closest?.('td input[type="date"]');
+  if (input && input.showPicker) {
+    try {
+      input.showPicker();
+    } catch {
+      // Not allowed here (no user gesture, or cross-origin frame); typing the date still works.
+    }
+  }
+});
+
 // Ask the browser not to clear this data under storage pressure.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 

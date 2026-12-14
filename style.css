@@ -283,7 +283,7 @@ tbody tr.due.selected td:first-child {
   color: #c62828;
 }
 
-/* Fixed layout: these widths hold whatever the rows contain; Description and Notes share what is left. */
+/* Fixed layout: these widths hold whatever the rows contain; Payee and Notes share what is left. */
 #register { table-layout: fixed; }
 .date { width: 6.5rem; }
 .status { width: 4rem; text-align: center; }

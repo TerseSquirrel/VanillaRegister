@@ -1,37 +1,87 @@
-// Vanilla Register: entries live in localStorage, amounts are stored in cents.
-const STORAGE_KEY = "vanilla-register.entries";
+// Vanilla Register: entries live in IndexedDB, amounts are stored in cents.
+const DB_NAME = "vanilla-register";
+const STORE = "entries";
+const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 
 const $ = (id) => document.getElementById(id);
 
+let db = null;
+let entries = []; // in-memory copy, kept in register order
 let editingId = null;
 
 function newId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
-function loadEntries() {
-  let entries;
-  try {
-    entries = JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
-  } catch {
-    entries = [];
-  }
-  // Entries saved before edit/delete existed have no id.
-  let changed = false;
-  for (const e of entries) {
-    if (!e.id) {
-      e.id = newId();
-      changed = true;
-    }
-  }
-  if (changed) saveEntries(entries);
-  return entries;
+// Same-date entries keep the order they were added.
+let lastSeq = 0;
+function nextSeq() {
+  lastSeq = Math.max(lastSeq + 1, Date.now());
+  return lastSeq;
 }
 
-function saveEntries(entries) {
-  // Keep the register in date order; same-date entries keep their order.
-  entries.sort((a, b) => a.date.localeCompare(b.date));
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+function sortEntries() {
+  entries.sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
+}
+
+function request(req) {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function openDb() {
+  const req = indexedDB.open(DB_NAME, 1);
+  req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
+  return request(req);
+}
+
+function write(fn) {
+  const tx = db.transaction(STORE, "readwrite");
+  fn(tx.objectStore(STORE));
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
+
+// One-time move of entries saved by the localStorage version.
+async function migrateLegacy() {
+  let legacy;
+  try {
+    legacy = JSON.parse(localStorage.getItem(LEGACY_KEY));
+  } catch {
+    legacy = null;
+  }
+  if (!Array.isArray(legacy) || legacy.length === 0) return;
+  const base = nextSeq();
+  await write((store) =>
+    legacy.forEach((e, i) => store.put({ ...e, id: e.id || newId(), seq: base + i }))
+  );
+  lastSeq = base + legacy.length;
+  localStorage.removeItem(LEGACY_KEY);
+}
+
+async function loadEntries() {
+  db = await openDb();
+  await migrateLegacy();
+  entries = await request(db.transaction(STORE).objectStore(STORE).getAll());
+  for (const e of entries) lastSeq = Math.max(lastSeq, e.seq || 0);
+  sortEntries();
+}
+
+async function putEntry(entry) {
+  await write((store) => store.put(entry));
+  const i = entries.findIndex((e) => e.id === entry.id);
+  if (i === -1) entries.push(entry);
+  else entries[i] = entry;
+  sortEntries();
+}
+
+async function removeEntry(id) {
+  await write((store) => store.delete(id));
+  entries = entries.filter((e) => e.id !== id);
 }
 
 function toCents(value) {
@@ -106,7 +156,7 @@ function render() {
   let balance = 0;
   let current = 0;
 
-  for (const e of loadEntries()) {
+  for (const e of entries) {
     balance += e.credit - e.debit;
     if (e.date <= today) current = balance;
 
@@ -118,9 +168,9 @@ function render() {
       const actions = document.createElement("td");
       actions.className = "actions";
       actions.append(
-        button("Save", () => saveEdit(tr)),
+        button("Save", () => saveEdit(tr).catch(fail)),
         button("Cancel", cancelEdit),
-        button("Delete", () => deleteEntry(e))
+        button("Delete", () => deleteEntry(e).catch(fail))
       );
       tr.append(
         inputCell("date", e.date),
@@ -132,7 +182,7 @@ function render() {
         inputCell("text", e.notes)
       );
       tr.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter") saveEdit(tr);
+        if (ev.key === "Enter") saveEdit(tr).catch(fail);
         if (ev.key === "Escape") cancelEdit();
       });
     } else {
@@ -181,7 +231,7 @@ function validate(entry, inputs) {
   return true;
 }
 
-function addEntry() {
+async function addEntry() {
   const inputs = {
     date: $("in-date"),
     desc: $("in-desc"),
@@ -193,9 +243,7 @@ function addEntry() {
   const entry = readRow(inputs);
   if (!validate(entry, inputs)) return;
 
-  const entries = loadEntries();
-  entries.push({ id: newId(), ...entry });
-  saveEntries(entries);
+  await putEntry({ id: newId(), seq: nextSeq(), ...entry });
 
   for (const key of ["desc", "debit", "credit", "notes", "status"]) inputs[key].value = "";
   inputs.desc.focus();
@@ -212,7 +260,7 @@ function cancelEdit() {
   render();
 }
 
-function saveEdit(tr) {
+async function saveEdit(tr) {
   const [date, desc, debit, credit, , status, notes] = [...tr.cells].map((td) =>
     td.querySelector("input, select")
   );
@@ -220,25 +268,31 @@ function saveEdit(tr) {
   const updated = readRow(inputs);
   if (!validate(updated, inputs)) return;
 
-  const entries = loadEntries();
-  const i = entries.findIndex((e) => e.id === tr.dataset.id);
-  if (i !== -1) entries[i] = { id: entries[i].id, ...updated };
-  saveEntries(entries);
+  const old = entries.find((e) => e.id === tr.dataset.id);
+  if (old) await putEntry({ id: old.id, seq: old.seq, ...updated });
   editingId = null;
   render();
 }
 
-function deleteEntry(entry) {
+async function deleteEntry(entry) {
   if (!confirm(`Delete "${entry.description}" on ${entry.date}?`)) return;
-  saveEntries(loadEntries().filter((e) => e.id !== entry.id));
+  await removeEntry(entry.id);
   editingId = null;
   render();
 }
 
-$("add").addEventListener("click", addEntry);
+function fail(err) {
+  console.error(err);
+  alert("Vanilla Register could not reach browser storage: " + (err && err.message ? err.message : err));
+}
+
+$("add").addEventListener("click", () => addEntry().catch(fail));
 $("new-entry").addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter") addEntry();
+  if (ev.key === "Enter") addEntry().catch(fail);
 });
 $("in-date").value = todayString();
 
-render();
+// Ask the browser not to clear this data under storage pressure.
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+
+loadEntries().then(render, fail);

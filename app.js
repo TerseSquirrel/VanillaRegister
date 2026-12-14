@@ -275,7 +275,7 @@ async function importRegister(file) {
 let pageTitle = DEFAULT_TITLE;
 // Optional columns, switched from the settings menu. Each choice is saved under its key in the settings store.
 const OPTIONAL_COLUMNS = {
-  showCategories: { item: "menu-categories", hiddenClass: "hide-categories", initial: false },
+  showCategories: { item: "menu-categories", hiddenClass: "hide-categories", initial: true },
   showNotes: { item: "menu-notes", hiddenClass: "hide-notes", initial: true },
 };
 let showCategories = OPTIONAL_COLUMNS.showCategories.initial;

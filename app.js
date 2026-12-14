@@ -111,13 +111,55 @@ function openDb() {
   return request(req);
 }
 
-function write(fn, storeName = STORE) {
-  const tx = db.transaction(storeName, "readwrite");
-  fn(tx.objectStore(storeName));
+// Every saved change tells the register's other tabs and windows in this browser, which reload to show it.
+// quiet: a change only this tab cares about (which account it shows).
+const channel = "BroadcastChannel" in window ? new BroadcastChannel(DB_NAME) : null;
+
+function finished(tx, quiet = false) {
   return new Promise((resolve, reject) => {
-    tx.oncomplete = resolve;
+    tx.oncomplete = () => {
+      if (!quiet) channel?.postMessage("changed");
+      resolve();
+    };
     tx.onerror = tx.onabort = () => reject(tx.error);
   });
+}
+
+function write(fn, storeName = STORE, quiet = false) {
+  const tx = db.transaction(storeName, "readwrite");
+  fn(tx.objectStore(storeName));
+  return finished(tx, quiet);
+}
+
+// Another tab saved something: reload the accounts, settings and this tab's account, keeping its place.
+// A row or account name being edited here is left alone; the reload waits until that edit ends.
+let reloadPending = false;
+channel?.addEventListener("message", () => {
+  reloadPending = true;
+  reloadIfIdle();
+});
+
+function reloadIfIdle() {
+  if (!reloadPending || !db || editingId || $("title-input")) return;
+  reloadPending = false;
+  reload().catch(fail);
+}
+
+async function reload() {
+  const store = db.transaction(SETTINGS).objectStore(SETTINGS);
+  const [list, cats, notes] = await Promise.all([
+    request(db.transaction(ACCOUNTS).objectStore(ACCOUNTS).getAll()),
+    request(store.get("showCategories")),
+    request(store.get("showNotes")),
+  ]);
+  accounts = list;
+  sortAccounts();
+  showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
+  showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
+  const scroll = document.querySelector(".scroll").scrollTop;
+  await openAccount(account?.id, { keepPlace: true });
+  showColumns();
+  document.querySelector(".scroll").scrollTop = scroll;
 }
 
 // One-time move of entries saved by the localStorage version, into the first account.
@@ -186,6 +228,7 @@ async function seedFirstVisit() {
 
 let accounts = []; // sorted by name: [{ id, name, created }]
 let account = null; // the account on screen; null once every account is deleted
+let otherEntries = []; // every other account's entries, in register order: suggestions and autofill draw on them too
 
 function sortAccounts() {
   accounts.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.created - b.created);
@@ -204,15 +247,27 @@ function byAccount(storeName, id) {
 }
 
 // Show one account: load its entries and checkpoints, and remember it for the next visit.
-async function openAccount(id) {
+// keepPlace: a reload of the same account, which keeps the highlighted rows and scroll position.
+async function openAccount(id, { keepPlace = false } = {}) {
+  const same = keepPlace && account && accounts.some((a) => a.id === account.id) && id === account.id;
   account = accounts.find((a) => a.id === id) ?? accounts[0] ?? null;
   editingId = null;
-  selectedId = null;
-  selectedIds = new Set();
+  if (!same) {
+    selectedId = null;
+    selectedIds = new Set();
+  }
   entries = [];
   checkpoints = [];
+  otherEntries = [];
   if (account) {
-    const [loaded, cps] = await Promise.all([byAccount(STORE, account.id), byAccount(CHECKPOINTS, account.id)]);
+    const [loaded, cps, all] = await Promise.all([
+      byAccount(STORE, account.id),
+      byAccount(CHECKPOINTS, account.id),
+      request(db.transaction(STORE).objectStore(STORE).getAll()),
+    ]);
+    otherEntries = all
+      .filter((e) => e.account !== account.id)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
     entries = loaded.map((e) => {
       const fixed = withPayee(e);
       return fixed.status === normalStatus(fixed.status) ? fixed : { ...fixed, status: normalStatus(fixed.status) };
@@ -227,12 +282,16 @@ async function openAccount(id) {
     sortCheckpoints();
     await trimToSpans();
   }
-  await write((store) => store.put(account?.id ?? null, "currentAccount"), SETTINGS);
+  // The tab remembers its own account across a refresh; a new tab starts on the account used last anywhere.
+  sessionStorage.setItem(TAB_ACCOUNT_KEY, account?.id ?? "");
+  await write((store) => store.put(account?.id ?? null, "currentAccount"), SETTINGS, true);
   showTitle();
   render();
   // Open with the highlighted entry as near the middle of the register as it can go.
-  $("entries").querySelector("tr.selected")?.scrollIntoView({ block: "center" });
+  if (!same) $("entries").querySelector("tr.selected")?.scrollIntoView({ block: "center" });
 }
+
+const TAB_ACCOUNT_KEY = "vanilla-register.account";
 
 async function start() {
   db = await openDb();
@@ -250,7 +309,7 @@ async function start() {
   showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
   showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
   showColumns();
-  await openAccount(current);
+  await openAccount(sessionStorage.getItem(TAB_ACCOUNT_KEY) || current);
 }
 
 // A new account starts empty, with its name ready to type over.
@@ -273,10 +332,11 @@ async function deleteAccount() {
   tx.objectStore(ACCOUNTS).delete(gone.id);
   entries.forEach((e) => tx.objectStore(STORE).delete(e.id));
   checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).delete(cp.id));
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = resolve;
-    tx.onerror = tx.onabort = () => reject(tx.error);
-  });
+  // Transfers to it from other accounts stay as they are, no longer linked to a twin.
+  otherEntries
+    .filter((e) => e.transferAccount === gone.id)
+    .forEach(({ transfer, transferAccount, ...rest }) => tx.objectStore(STORE).put(rest));
+  await finished(tx);
   accounts = accounts.filter((a) => a !== gone);
   await openAccount(accounts[0]?.id);
   flashStatus(`Deleted ${gone.name}`);
@@ -337,13 +397,83 @@ async function openAccountMenu() {
   menu.style.top = r.bottom + 4 + "px";
 }
 
-async function putEntry(entry) {
-  entry = { ...entry, account: account.id };
-  await write((store) => store.put(entry));
-  const i = entries.findIndex((e) => e.id === entry.id);
-  if (i === -1) entries.push(entry);
-  else entries[i] = entry;
+// ── Transfers ───────────────────────────────────────────────────────────────
+// An entry with the category Transfer names another account as its payee. Saving it writes a twin into that
+// account with the amount on the other side; each records the other in "transfer" (the twin's entry id) and
+// "transferAccount". Edits (date, amount, status, notes) and deletes on either side reach the twin.
+
+const TRANSFER = "Transfer";
+
+function isTransferCategory(text) {
+  return (text ?? "").trim().toLowerCase() === TRANSFER.toLowerCase();
+}
+
+// Another account (never the one on screen) whose name matches, ignoring case and surrounding space.
+function otherAccountNamed(name) {
+  const key = (name ?? "").trim().toLowerCase();
+  return accounts.find((a) => a !== account && a.name.trim().toLowerCase() === key) ?? null;
+}
+
+function rememberEntry(e) {
+  const list = e.account === account.id ? entries : otherEntries;
+  const i = list.findIndex((x) => x.id === e.id);
+  if (i === -1) list.push(e);
+  else list[i] = e;
+}
+
+function forgetEntries(ids) {
+  entries = entries.filter((e) => !ids.has(e.id));
+  otherEntries = otherEntries.filter((e) => !ids.has(e.id));
+}
+
+function sortOtherEntries() {
+  otherEntries.sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
+}
+
+// Save an entry of this account, and its transfer twin with it. old: the entry as it was, when editing.
+async function saveEntry(entry, old = null) {
+  const oldTwin = old?.transfer ? otherEntries.find((e) => e.id === old.transfer) ?? null : null;
+  const { transfer, transferAccount, ...plain } = entry;
+  const puts = [];
+  const deletes = new Set();
+  if (isTransferCategory(entry.category)) {
+    const to = otherAccountNamed(entry.payee);
+    const keep = oldTwin && oldTwin.account === to.id;
+    const twinId = keep ? oldTwin.id : newId();
+    const linked = { ...plain, category: TRANSFER, payee: to.name, transfer: twinId, transferAccount: to.id };
+    puts.push(linked, {
+      id: twinId,
+      account: to.id,
+      seq: keep ? oldTwin.seq : nextSeq(),
+      date: linked.date,
+      payee: account.name,
+      debit: linked.credit,
+      credit: linked.debit,
+      status: linked.status,
+      category: TRANSFER,
+      notes: linked.notes,
+      transfer: linked.id,
+      transferAccount: account.id,
+    });
+    if (oldTwin && !keep) deletes.add(oldTwin.id);
+  } else {
+    puts.push(plain);
+    if (oldTwin) deletes.add(oldTwin.id);
+  }
+  await write((store) => {
+    puts.forEach((e) => store.put(e));
+    deletes.forEach((id) => store.delete(id));
+  });
+  forgetEntries(deletes);
+  puts.forEach(rememberEntry);
   sortEntries();
+  sortOtherEntries();
+}
+
+// The transfer twins of these entries, for a confirm message: "its transfer in Visa".
+function twinNote(list) {
+  const names = [...new Set(list.filter((e) => e.transfer).map((e) => accounts.find((a) => a.id === e.transferAccount)?.name))].filter(Boolean);
+  return names.length ? `\n\nThe matching transfer${list.filter((e) => e.transfer).length === 1 ? "" : "s"} in ${names.join(", ")} will be deleted too.` : "";
 }
 
 
@@ -369,7 +499,10 @@ async function exportRegister() {
   };
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
-  link.download = `vanilla-register-${todayString()}.json`;
+  // Local date and time in the name, so several exports a day sort and never overwrite each other.
+  const now = new Date();
+  const time = String(now.getHours()).padStart(2, "0") + String(now.getMinutes()).padStart(2, "0") + String(now.getSeconds()).padStart(2, "0");
+  link.download = `vanilla-register-${todayString()}-${time}.json`;
   document.body.append(link);
   link.click();
   link.remove();
@@ -424,6 +557,9 @@ function readBackup(data) {
       status: normalStatus(e.status),
       category: String(e.category ?? ""),
       notes: String(e.notes ?? ""),
+      ...(typeof e.transfer === "string" && accountIds.has(e.transferAccount)
+        ? { transfer: e.transfer, transferAccount: e.transferAccount }
+        : {}),
     };
   });
   const cps = data.checkpoints ?? [];
@@ -442,7 +578,12 @@ function withNewIds(backup) {
   const entryId = new Map(backup.entries.map((e) => [e.id, newId()]));
   return {
     accounts: backup.accounts.map((a) => ({ ...a, id: accountId.get(a.id) })),
-    entries: backup.entries.map((e) => ({ ...e, id: entryId.get(e.id), account: accountId.get(e.account) })),
+    entries: backup.entries.map((e) => ({
+      ...e,
+      id: entryId.get(e.id),
+      account: accountId.get(e.account),
+      ...(e.transfer ? { transfer: entryId.get(e.transfer), transferAccount: accountId.get(e.transferAccount) } : {}),
+    })),
     checkpoints: backup.checkpoints.map((cp) => ({
       ...cp,
       id: newId(),
@@ -486,10 +627,7 @@ async function importRegister(file) {
   data.entries.forEach((e) => tx.objectStore(STORE).put(e));
   data.checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).put(cp));
   tx.objectStore(SETTINGS).put(true, "seeded");
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = resolve;
-    tx.onerror = tx.onabort = () => reject(tx.error);
-  });
+  await finished(tx);
   accounts = how === "replace" ? [...data.accounts] : [...accounts, ...data.accounts];
   sortAccounts();
   lastSeq = Math.max(lastSeq, ...data.entries.map((e) => e.seq));
@@ -526,10 +664,18 @@ function startTitleEdit() {
     $("account-button").hidden = false;
     if (save && value && value !== editing.name) {
       editing.name = value;
-      await write((store) => store.put(editing), ACCOUNTS);
+      // Transfers in other accounts name this one as their payee.
+      const twins = otherEntries.filter((e) => e.transferAccount === editing.id).map((e) => ({ ...e, payee: value }));
+      const tx = db.transaction([ACCOUNTS, STORE], "readwrite");
+      tx.objectStore(ACCOUNTS).put(editing);
+      twins.forEach((e) => tx.objectStore(STORE).put(e));
+      await finished(tx);
+      twins.forEach(rememberEntry);
       sortAccounts();
+      render();
     }
     showTitle();
+    reloadIfIdle();
   };
   input.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") finish(true).catch(fail);
@@ -672,9 +818,10 @@ function button(icon, label, onClick) {
 
 // Fill a datalist with the values of one field used two or more times: most used first, then most recent,
 // spelled as last entered. Matching ignores case and surrounding space.
+// Every account counts toward the suggestions; the current account's entries come last, so its spelling wins.
 function fillSuggestions(listId, field, minCount = 2) {
   const seen = new Map(); // key -> { text, count, last }
-  entries.forEach((e, i) => {
+  [...otherEntries, ...entries].forEach((e, i) => {
     const text = (e[field] || "").trim();
     if (!text) return;
     const key = text.toLowerCase();
@@ -694,13 +841,31 @@ function refreshSuggestions() {
   fillSuggestions("payee-list", "payee");
   fillSuggestions("notes-list", "notes");
   fillSuggestions("category-list", "category", 1);
+  const others = accounts.filter((a) => a !== account);
+  $("account-list").replaceChildren(...others.map((a) => new Option(a.name)));
+  if (others.length && ![...$("category-list").options].some((o) => isTransferCategory(o.value)))
+    $("category-list").append(new Option(TRANSFER));
 }
 
-// Picking a known payee fills the amount, notes and category from the latest entry with it, only where still empty.
+// While the category is Transfer, the payee field suggests the other accounts.
+function wireTransferPayee(category, payee) {
+  const sync = () => payee.setAttribute("list", isTransferCategory(category.value) ? "account-list" : "payee-list");
+  category.addEventListener("input", sync);
+  category.addEventListener("change", sync);
+  sync();
+}
+
+// Picking a known payee fills the amount, notes and category from the latest entry with it, only where still empty:
+// the latest in this account, or, if it has none, the latest in any other account.
 function autofillFrom(payee, debit, credit, notes, category, excludeId = null) {
   const key = payee.value.trim().toLowerCase();
   if (!key) return;
-  const last = entries.findLast((e) => e.id !== excludeId && e.payee.trim().toLowerCase() === key);
+  if (!category.value && otherAccountNamed(key)) {
+    category.value = TRANSFER;
+    category.dispatchEvent(new Event("input")); // the payee field now suggests accounts
+  }
+  const match = (e) => e.id !== excludeId && (e.payee ?? "").trim().toLowerCase() === key;
+  const last = entries.findLast(match) ?? otherEntries.findLast(match);
   if (!last) return;
   if (!debit.value && !credit.value) {
     if (last.debit) debit.value = centsToInput(last.debit);
@@ -791,6 +956,7 @@ function render() {
       payeeCell.firstChild.setAttribute("list", "payee-list");
       notesCell.firstChild.setAttribute("list", "notes-list");
       payeeCell.firstChild.autocomplete = "off";
+      wireTransferPayee(categoryCell.firstChild, payeeCell.firstChild);
       notesCell.firstChild.autocomplete = "off";
       wireAutofill(payeeCell.firstChild, debitCell.firstChild, creditCell.firstChild, notesCell.firstChild, categoryCell.firstChild, e.id);
       tr.append(
@@ -865,6 +1031,7 @@ function render() {
   if (!selectedId || !selectedIds.size) selectOnly(selectedId ?? defaultSelection(today));
   showSelection(false);
 
+  queueMicrotask(reloadIfIdle); // a change from another tab that waited for an edit to end
   const editing = tbody.querySelector("tr.editing");
   if (editing) {
     const field = editing.cells[editFocusCol]?.querySelector("input, select") ?? editing.querySelector("input");
@@ -1334,6 +1501,11 @@ function validate(entry, inputs) {
     inputs.credit.focus();
     return false;
   }
+  if (isTransferCategory(entry.category) && !otherAccountNamed(entry.payee)) {
+    flashStatus(accounts.length > 1 ? "A transfer's payee must be another account" : "A transfer needs another account to go to");
+    inputs.payee.focus();
+    return false;
+  }
   return true;
 }
 
@@ -1353,7 +1525,7 @@ async function addEntry() {
   if (!confirmCheckpoint(checkpointsTouched({ date: entry.date, seq: Infinity }), "This new entry")) return;
 
   const id = newId();
-  await putEntry({ id, seq: nextSeq(), ...entry });
+  await saveEntry({ id, seq: nextSeq(), account: account.id, ...entry });
   selectOnly(id);
   resetNewEntry(false);
   inputs.payee.focus();
@@ -1394,7 +1566,8 @@ async function saveEdit(tr) {
   const moneyChanged = old.date !== updated.date || old.debit !== updated.debit || old.credit !== updated.credit;
   if (moneyChanged && !confirmCheckpoint(checkpointsTouched(old, { date: updated.date, seq: old.seq }), "This change"))
     return;
-  await putEntry({ id: old.id, seq: old.seq, ...updated });
+  if (old.transfer && !isTransferCategory(updated.category) && !confirm(`This is no longer a transfer.${twinNote([old])}`)) return;
+  await saveEntry({ id: old.id, seq: old.seq, account: old.account, ...updated }, old);
   editingId = null;
   render();
 }
@@ -1409,23 +1582,42 @@ async function deleteEntries(list) {
     (touched.length
       ? `\n\n${list.length === 1 ? "It is" : "Some are"} on or before the checkpoint at ` +
         `${touched[0].date}, which will list ${list.length === 1 ? "it" : "them"} as deleted.`
-      : "");
+      : "") +
+    twinNote(list);
   if (!confirm(question)) return;
-  const ids = new Set(list.map((e) => e.id));
+  const ids = new Set(list.flatMap((e) => (e.transfer ? [e.id, e.transfer] : [e.id])));
   await write((store) => ids.forEach((id) => store.delete(id)));
-  entries = entries.filter((e) => !ids.has(e.id));
+  forgetEntries(ids);
   editingId = null;
   render();
+}
+
+// Move entries to another account, keeping their date and order. A checkpoint here that covered one lists it as a change.
+async function moveEntries(list, to) {
+  if (!list.length || list.some((e) => e.transfer)) return;
+  if (!confirmCheckpoint(checkpointsTouched(...list), list.length === 1 ? "This transaction" : "Some of these transactions")) return;
+  const moved = list.map((e) => ({ ...e, account: to.id }));
+  await write((store) => moved.forEach((e) => store.put(e)));
+  const ids = new Set(moved.map((e) => e.id));
+  entries = entries.filter((e) => !ids.has(e.id));
+  otherEntries.push(...moved);
+  sortOtherEntries();
+  editingId = null;
+  render();
+  flashStatus(`Moved ${moved.length} transaction${moved.length === 1 ? "" : "s"} to ${to.name}`);
 }
 
 function deleteEntry(entry) {
   return deleteEntries([entry]);
 }
 
+// A transfer's twin takes the same status.
 async function setStatus(list, status) {
   const changed = list.filter((e) => e.status !== status).map((e) => ({ ...e, status }));
-  await write((store) => changed.forEach((e) => store.put(e)));
-  for (const e of changed) entries[entries.findIndex((x) => x.id === e.id)] = e;
+  const twinIds = new Set(changed.filter((e) => e.transfer).map((e) => e.transfer));
+  const twins = otherEntries.filter((e) => twinIds.has(e.id) && e.status !== status).map((e) => ({ ...e, status }));
+  await write((store) => [...changed, ...twins].forEach((e) => store.put(e)));
+  [...changed, ...twins].forEach(rememberEntry);
   render();
 }
 
@@ -1503,12 +1695,21 @@ function openRowMenu(list, x, y) {
     item("CSV (w/Header)", () => copyEntries(list, "csv", true).catch(fail)),
   ]);
 
+  // Transfers stay put: each is tied to its twin in the account it names.
+  const others = accounts.filter((a) => a !== account);
+  const moveLabel = many ? `Move ${list.length} Transactions` : "Move Transaction";
+  const moveTo =
+    others.length && !list.some((e) => e.transfer)
+      ? flyout(moveLabel, others.map((a) => item(a.name, () => moveEntries(list, a).catch(fail))))
+      : item(moveLabel, () => {}, "disabled");
+
   menu.replaceChildren(
     copy,
     item("Duplicate", () => duplicateEntry(list[0]), many ? "disabled" : ""),
     item("Move up", () => moveEntry(list[0], -1).catch(fail), many || !sameDateNeighbor(list[0], -1) ? "disabled" : ""),
     item("Move down", () => moveEntry(list[0], 1).catch(fail), many || !sameDateNeighbor(list[0], 1) ? "disabled" : ""),
     divider(),
+    moveTo,
     item(many ? `Delete ${list.length} transactions` : "Delete", () => deleteEntries(list).catch(fail), "danger"),
     divider(),
     item("Checkpoint here", () => addCheckpoint(list[0]).catch(fail), many ? "disabled" : ""),
@@ -1612,6 +1813,7 @@ setIcon($("reset"), "cancel", "Clear");
 $("reset").addEventListener("click", () => resetNewEntry());
 pairAmounts($("in-debit"), $("in-credit"));
 wireAutofill($("in-payee"), $("in-debit"), $("in-credit"), $("in-notes"), $("in-category"));
+wireTransferPayee($("in-category"), $("in-payee"));
 document.querySelector(".scroll").addEventListener("scroll", closeRowMenu);
 $("add").addEventListener("click", () => addEntry().catch(fail));
 $("new-entry").addEventListener("keydown", (ev) => {

@@ -3,10 +3,11 @@ const DB_NAME = "vanilla-register";
 const STORE = "entries";
 const SETTINGS = "settings";
 const CHECKPOINTS = "checkpoints";
+const ACCOUNTS = "accounts";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
 const APP_VERSION = "0.1.0";
-const DEFAULT_TITLE = "Checking";
+const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Future (F) until it is Reconciled (R); blank is not allowed.
 const STATUSES = [
@@ -63,20 +64,48 @@ function request(req) {
 }
 
 function openDb() {
-  const req = indexedDB.open(DB_NAME, 3);
-  req.onupgradeneeded = () => {
+  const req = indexedDB.open(DB_NAME, 4);
+  req.onupgradeneeded = (ev) => {
     const d = req.result;
+    const tx = req.transaction;
+    // An existing register becomes one account in v4; its id is set now so the v3 step can tag its checkpoints.
+    const firstAccount = newId();
+    const addingAccounts = !d.objectStoreNames.contains(ACCOUNTS) && ev.oldVersion > 0;
     if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: "id" });
     if (!d.objectStoreNames.contains(SETTINGS)) d.createObjectStore(SETTINGS); // v2: page title
     if (!d.objectStoreNames.contains(CHECKPOINTS)) {
       // v3: one record per checkpoint, so a save writes only the checkpoint that changed.
       const cps = d.createObjectStore(CHECKPOINTS, { keyPath: "id" });
-      const settings = req.transaction.objectStore(SETTINGS);
+      const settings = tx.objectStore(SETTINGS);
       const old = settings.get("checkpoints");
       old.onsuccess = () => {
-        if (Array.isArray(old.result)) old.result.forEach((cp) => cps.put(cp));
+        if (Array.isArray(old.result)) old.result.forEach((cp) => cps.put({ ...cp, account: firstAccount }));
         settings.delete("checkpoints");
       };
+    }
+    if (!d.objectStoreNames.contains(ACCOUNTS)) {
+      // v4: several accounts. Entries and checkpoints carry their account's id.
+      const accountStore = d.createObjectStore(ACCOUNTS, { keyPath: "id" });
+      tx.objectStore(STORE).createIndex("account", "account");
+      tx.objectStore(CHECKPOINTS).createIndex("account", "account");
+      if (addingAccounts) {
+        const settings = tx.objectStore(SETTINGS);
+        const title = settings.get("title");
+        title.onsuccess = () => {
+          const name = typeof title.result === "string" && title.result.trim() ? title.result.trim() : DEFAULT_ACCOUNT;
+          accountStore.put({ id: firstAccount, name, created: Date.now() });
+          settings.delete("title");
+          settings.put(firstAccount, "currentAccount");
+        };
+        for (const name of [STORE, CHECKPOINTS]) {
+          tx.objectStore(name).openCursor().onsuccess = (e) => {
+            const cursor = e.target.result;
+            if (!cursor) return;
+            cursor.update({ ...cursor.value, account: firstAccount });
+            cursor.continue();
+          };
+        }
+      }
     }
   };
   return request(req);
@@ -91,7 +120,7 @@ function write(fn, storeName = STORE) {
   });
 }
 
-// One-time move of entries saved by the localStorage version.
+// One-time move of entries saved by the localStorage version, into the first account.
 async function migrateLegacy() {
   let legacy;
   try {
@@ -100,12 +129,14 @@ async function migrateLegacy() {
     legacy = null;
   }
   if (!Array.isArray(legacy) || legacy.length === 0) return;
+  const target = accounts[0] ?? (await createAccount(DEFAULT_ACCOUNT));
   const base = nextSeq();
   await write((store) =>
-    legacy.forEach((e, i) => store.put({ ...withPayee(e), id: e.id || newId(), seq: base + i }))
+    legacy.forEach((e, i) => store.put({ ...withPayee(e), id: e.id || newId(), seq: base + i, account: target.id }))
   );
   lastSeq = base + legacy.length;
   localStorage.removeItem(LEGACY_KEY);
+  await write((store) => store.put(true, "seeded"), SETTINGS);
 }
 
 function dateString(d) {
@@ -138,36 +169,176 @@ function sampleEntries() {
   }));
 }
 
-// A database that has never been loaded gets the sample entries once. Clearing the register later does not bring
-// them back, and a database that already holds entries is only marked as seen.
+// A database that has never been loaded gets one account of sample entries, once. Deleting entries or accounts
+// later does not bring them back, and a database that already holds an account is only marked as seen.
 async function seedFirstVisit() {
   const seen = await request(db.transaction(SETTINGS).objectStore(SETTINGS).get("seeded"));
   if (seen) return;
-  if (entries.length === 0) {
-    const samples = sampleEntries();
+  if (accounts.length === 0) {
+    const first = await createAccount(DEFAULT_ACCOUNT);
+    const samples = sampleEntries().map((e) => ({ ...e, account: first.id }));
     await write((store) => samples.forEach((e) => store.put(e)));
-    entries = samples;
   }
   await write((store) => store.put(true, "seeded"), SETTINGS);
 }
 
-async function loadEntries() {
+// ── Accounts ────────────────────────────────────────────────────────────────
+
+let accounts = []; // sorted by name: [{ id, name, created }]
+let account = null; // the account on screen; null once every account is deleted
+
+function sortAccounts() {
+  accounts.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.created - b.created);
+}
+
+async function createAccount(name) {
+  const a = { id: newId(), name, created: Date.now() };
+  await write((store) => store.put(a), ACCOUNTS);
+  accounts.push(a);
+  sortAccounts();
+  return a;
+}
+
+function byAccount(storeName, id) {
+  return request(db.transaction(storeName).objectStore(storeName).index("account").getAll(IDBKeyRange.only(id)));
+}
+
+// Show one account: load its entries and checkpoints, and remember it for the next visit.
+async function openAccount(id) {
+  account = accounts.find((a) => a.id === id) ?? accounts[0] ?? null;
+  editingId = null;
+  selectedId = null;
+  selectedIds = new Set();
+  entries = [];
+  checkpoints = [];
+  if (account) {
+    const [loaded, cps] = await Promise.all([byAccount(STORE, account.id), byAccount(CHECKPOINTS, account.id)]);
+    entries = loaded.map((e) => {
+      const fixed = withPayee(e);
+      return fixed.status === normalStatus(fixed.status) ? fixed : { ...fixed, status: normalStatus(fixed.status) };
+    });
+    const fixed = entries.filter((e, i) => e !== loaded[i]);
+    if (fixed.length) await write((store) => fixed.forEach((e) => store.put(e)));
+    for (const e of entries) lastSeq = Math.max(lastSeq, e.seq || 0);
+    sortEntries();
+    checkpoints = cps.map(snapshotWithPayees);
+    const renamed = checkpoints.filter((cp, i) => cp !== cps[i]);
+    if (renamed.length) await write((store) => renamed.forEach((cp) => store.put(cp)), CHECKPOINTS);
+    sortCheckpoints();
+    await trimToSpans();
+  }
+  await write((store) => store.put(account?.id ?? null, "currentAccount"), SETTINGS);
+  showTitle();
+  render();
+  // Open with the highlighted entry as near the middle of the register as it can go.
+  $("entries").querySelector("tr.selected")?.scrollIntoView({ block: "center" });
+}
+
+async function start() {
   db = await openDb();
+  const store = db.transaction(SETTINGS).objectStore(SETTINGS);
+  const [list, current, cats, notes] = await Promise.all([
+    request(db.transaction(ACCOUNTS).objectStore(ACCOUNTS).getAll()),
+    request(store.get("currentAccount")),
+    request(store.get("showCategories")),
+    request(store.get("showNotes")),
+  ]);
+  accounts = list;
+  sortAccounts();
   await migrateLegacy();
-  entries = await request(db.transaction(STORE).objectStore(STORE).getAll());
-  for (const e of entries) lastSeq = Math.max(lastSeq, e.seq || 0);
   await seedFirstVisit();
-  const loaded = entries;
-  entries = entries.map((e) => {
-    const fixed = withPayee(e);
-    return fixed.status === normalStatus(fixed.status) ? fixed : { ...fixed, status: normalStatus(fixed.status) };
+  showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
+  showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
+  showColumns();
+  await openAccount(current);
+}
+
+// A new account starts empty, with its name ready to type over.
+async function newAccount() {
+  const a = await createAccount("New account");
+  await openAccount(a.id);
+  startTitleEdit();
+}
+
+async function deleteAccount() {
+  if (!account) return;
+  const n = entries.length;
+  const ok = confirm(
+    `Delete the account "${account.name}" and its ${n} transaction${n === 1 ? "" : "s"}?\n\n` +
+      "This cannot be undone. Export first if you want to keep a copy."
+  );
+  if (!ok) return;
+  const gone = account;
+  const tx = db.transaction([ACCOUNTS, STORE, CHECKPOINTS], "readwrite");
+  tx.objectStore(ACCOUNTS).delete(gone.id);
+  entries.forEach((e) => tx.objectStore(STORE).delete(e.id));
+  checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).delete(cp.id));
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onerror = tx.onabort = () => reject(tx.error);
   });
-  const fixed = entries.filter((e, i) => e !== loaded[i]);
-  if (fixed.length) await write((store) => fixed.forEach((e) => store.put(e)));
-  sortEntries();
+  accounts = accounts.filter((a) => a !== gone);
+  await openAccount(accounts[0]?.id);
+  flashStatus(`Deleted ${gone.name}`);
+}
+
+// Each account's current balance (entries dated today or earlier), for the account menu.
+async function accountBalances() {
+  const all = await request(db.transaction(STORE).objectStore(STORE).getAll());
+  const today = todayString();
+  const sums = new Map();
+  for (const e of all) if (e.date <= today) sums.set(e.account, (sums.get(e.account) ?? 0) + e.credit - e.debit);
+  return sums;
+}
+
+async function openAccountMenu() {
+  const menu = $("account-menu");
+  const sums = await accountBalances();
+  const item = (label, action, extra = "") => {
+    const li = document.createElement("li");
+    li.className = "item " + extra;
+    li.setAttribute("role", "menuitem");
+    if (typeof label === "string") li.textContent = label;
+    else li.append(...label);
+    if (extra.includes("disabled")) li.setAttribute("aria-disabled", "true");
+    li.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (extra.includes("disabled")) return;
+      closeRowMenu();
+      action();
+    });
+    return li;
+  };
+  const divider = () => {
+    const li = document.createElement("li");
+    li.className = "divider";
+    li.setAttribute("role", "separator");
+    return li;
+  };
+  const rows = accounts.map((a) => {
+    const name = document.createElement("span");
+    name.textContent = a.name;
+    const amount = document.createElement("span");
+    const cents = sums.get(a.id) ?? 0;
+    amount.className = "menu-amount " + signClass(cents);
+    amount.textContent = dollars(cents);
+    return item([name, amount], () => openAccount(a.id).catch(fail), a === account ? "current" : "");
+  });
+  menu.replaceChildren(
+    ...rows,
+    ...(rows.length ? [divider()] : []),
+    item("New account…", () => newAccount().catch(fail)),
+    item("Rename…", startTitleEdit, account ? "" : "disabled"),
+    item("Delete account…", () => deleteAccount().catch(fail), account ? "danger" : "danger disabled")
+  );
+  menu.hidden = false;
+  const r = $("account-button").getBoundingClientRect();
+  menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 4) + "px";
+  menu.style.top = r.bottom + 4 + "px";
 }
 
 async function putEntry(entry) {
+  entry = { ...entry, account: account.id };
   await write((store) => store.put(entry));
   const i = entries.findIndex((e) => e.id === entry.id);
   if (i === -1) entries.push(entry);
@@ -178,28 +349,32 @@ async function putEntry(entry) {
 
 // ── Import and export ───────────────────────────────────────────────────────
 
-// A backup is one JSON file holding everything the register keeps: title, entries and checkpoints.
-const BACKUP_FORMAT = 2; // 2: "payee"; format 1 called it "description" and still imports
+// A backup is one JSON file holding every account with its entries and checkpoints.
+// Format 3: accounts. Format 2 ("payee") and 1 ("description") held one register and its title; they import as one account.
+const BACKUP_FORMAT = 3;
 
-function exportRegister() {
+async function exportRegister() {
+  const [all, cps] = await Promise.all([
+    request(db.transaction(STORE).objectStore(STORE).getAll()),
+    request(db.transaction(CHECKPOINTS).objectStore(CHECKPOINTS).getAll()),
+  ]);
   const backup = {
     app: APP_NAME,
     format: BACKUP_FORMAT,
     version: APP_VERSION,
     exported: new Date().toISOString(),
-    title: pageTitle,
-    entries,
-    checkpoints,
+    accounts,
+    entries: all,
+    checkpoints: cps,
   };
-  const slug = pageTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "register";
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
-  link.download = `vanilla-register-${slug}-${todayString()}.json`;
+  link.download = `vanilla-register-${todayString()}.json`;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-  flashStatus(`Exported ${entries.length} transaction${entries.length === 1 ? "" : "s"}`);
+  flashStatus(`Exported ${accounts.length} account${accounts.length === 1 ? "" : "s"}, ${all.length} transaction${all.length === 1 ? "" : "s"}`);
 }
 
 // Check a parsed backup and return it cleaned up, or throw an Error that says what is wrong.
@@ -208,13 +383,29 @@ function readBackup(data) {
     throw new Error(why);
   };
   if (!data || typeof data !== "object" || data.app !== APP_NAME) bad("This is not a Vanilla Register backup.");
-  if (data.format !== 1 && data.format !== BACKUP_FORMAT)
-    bad(`This backup is format ${data.format}; this version reads formats 1 to ${BACKUP_FORMAT}.`);
+  if (![1, 2, 3].includes(data.format)) bad(`This backup is format ${data.format}; this version reads formats 1 to ${BACKUP_FORMAT}.`);
+  let list;
+  if (data.format === 3) {
+    if (!Array.isArray(data.accounts)) bad("The backup has no list of accounts.");
+    list = data.accounts.map((a, i) => {
+      if (!a || typeof a.id !== "string" || !a.id || typeof a.name !== "string") bad(`Account ${i + 1} is not complete.`);
+      return { id: a.id, name: a.name.trim() || DEFAULT_ACCOUNT, created: Number.isFinite(a.created) ? a.created : Date.now() };
+    });
+  } else {
+    const name = typeof data.title === "string" && data.title.trim() ? data.title.trim() : DEFAULT_ACCOUNT;
+    list = [{ id: newId(), name, created: Date.now() }];
+  }
+  const accountIds = new Set(list.map((a) => a.id));
+  const accountOf = (rec, where) => {
+    if (data.format !== 3) return list[0].id;
+    if (!accountIds.has(rec.account)) bad(`${where} belongs to no account in the backup.`);
+    return rec.account;
+  };
   if (!Array.isArray(data.entries)) bad("The backup has no list of transactions.");
   const isDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
   const isCents = (n) => Number.isInteger(n) && n >= 0;
   const ids = new Set();
-  const list = data.entries.map((e, i) => {
+  const entryList = data.entries.map((e, i) => {
     const where = `Transaction ${i + 1}`;
     if (!e || typeof e.id !== "string" || !e.id) bad(`${where} has no id.`);
     if (ids.has(e.id)) bad(`${where} repeats the id ${e.id}.`);
@@ -224,6 +415,7 @@ function readBackup(data) {
     if (!isCents(e.debit) || !isCents(e.credit)) bad(`${where} has an amount that is not whole cents.`);
     return {
       id: e.id,
+      account: accountOf(e, where),
       seq: e.seq,
       date: e.date,
       payee: String(e.payee ?? e.description ?? ""),
@@ -239,13 +431,43 @@ function readBackup(data) {
   const checkpointList = cps.map((cp, i) => {
     if (!cp || typeof cp.id !== "string" || !isDate(cp.date) || !Number.isFinite(cp.seq) || typeof cp.snapshot !== "object" || !cp.snapshot)
       bad(`Checkpoint ${i + 1} is not complete.`);
-    return snapshotWithPayees(cp);
+    return { ...snapshotWithPayees(cp), account: accountOf(cp, `Checkpoint ${i + 1}`) };
   });
-  const title = typeof data.title === "string" && data.title.trim() ? data.title.trim() : DEFAULT_TITLE;
-  return { title, entries: list, checkpoints: checkpointList, exported: data.exported };
+  return { accounts: list, entries: entryList, checkpoints: checkpointList, exported: data.exported };
 }
 
-// Replace everything in the register with a backup, in one transaction: it all lands or none of it does.
+// The same backup can be added twice: added accounts, entries and checkpoints get new ids.
+function withNewIds(backup) {
+  const accountId = new Map(backup.accounts.map((a) => [a.id, newId()]));
+  const entryId = new Map(backup.entries.map((e) => [e.id, newId()]));
+  return {
+    accounts: backup.accounts.map((a) => ({ ...a, id: accountId.get(a.id) })),
+    entries: backup.entries.map((e) => ({ ...e, id: entryId.get(e.id), account: accountId.get(e.account) })),
+    checkpoints: backup.checkpoints.map((cp) => ({
+      ...cp,
+      id: newId(),
+      account: accountId.get(cp.account),
+      snapshot: Object.fromEntries(Object.entries(cp.snapshot).map(([id, rec]) => [entryId.get(id) ?? id, rec])),
+    })),
+  };
+}
+
+// Ask whether a backup replaces everything here or is added beside it: "replace", "add" or "" (cancel).
+function askImport(backup, fileName) {
+  const dialog = $("import-dialog");
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const when = backup.exported ? ` from ${String(backup.exported).slice(0, 10)}` : "";
+  $("import-what").textContent =
+    `${fileName}${when} holds ${plural(backup.accounts.length, "account")} (${backup.accounts.map((a) => a.name).join(", ")}), ` +
+    `${plural(backup.entries.length, "transaction")} and ${plural(backup.checkpoints.length, "checkpoint")}.`;
+  $("import-here").textContent = accounts.length
+    ? `Replace removes the ${plural(accounts.length, "account")} here now. Add keeps them and adds the backup's beside them.`
+    : "There are no accounts here now.";
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }));
+}
+
 async function importRegister(file) {
   let backup;
   try {
@@ -254,41 +476,70 @@ async function importRegister(file) {
     alert(`Could not import ${file.name}: ${err instanceof SyntaxError ? "it is not valid JSON." : err.message}`);
     return;
   }
-  const when = backup.exported ? ` from ${String(backup.exported).slice(0, 10)}` : "";
-  const ok = confirm(
-    `Replace this register with the backup "${backup.title}"${when}?\n\n` +
-      `It has ${backup.entries.length} transaction${backup.entries.length === 1 ? "" : "s"} and ${backup.checkpoints.length} checkpoint${backup.checkpoints.length === 1 ? "" : "s"}. ` +
-      `The ${entries.length} transactions here now will be removed. Export first if you want to keep them.`
-  );
-  if (!ok) return;
-  const tx = db.transaction([STORE, CHECKPOINTS, SETTINGS], "readwrite");
-  tx.objectStore(STORE).clear();
-  tx.objectStore(CHECKPOINTS).clear();
-  backup.entries.forEach((e) => tx.objectStore(STORE).put(e));
-  backup.checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).put(cp));
-  tx.objectStore(SETTINGS).put(backup.title, "title");
+  const how = await askImport(backup, file.name);
+  if (how !== "replace" && how !== "add") return;
+  const data = how === "add" ? withNewIds(backup) : backup;
+  // Everything lands in one transaction, or none of it does.
+  const tx = db.transaction([STORE, CHECKPOINTS, ACCOUNTS, SETTINGS], "readwrite");
+  if (how === "replace") for (const name of [STORE, CHECKPOINTS, ACCOUNTS]) tx.objectStore(name).clear();
+  data.accounts.forEach((a) => tx.objectStore(ACCOUNTS).put(a));
+  data.entries.forEach((e) => tx.objectStore(STORE).put(e));
+  data.checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).put(cp));
   tx.objectStore(SETTINGS).put(true, "seeded");
   await new Promise((resolve, reject) => {
     tx.oncomplete = resolve;
     tx.onerror = tx.onabort = () => reject(tx.error);
   });
-  entries = backup.entries;
-  lastSeq = Math.max(0, ...entries.map((e) => e.seq));
-  sortEntries();
-  checkpoints = backup.checkpoints;
-  sortCheckpoints();
-  await trimToSpans();
-  pageTitle = backup.title;
-  showTitle();
-  selectedId = null;
-  selectedIds = new Set();
-  render();
-  flashStatus(`Imported ${entries.length} transaction${entries.length === 1 ? "" : "s"}`);
+  accounts = how === "replace" ? [...data.accounts] : [...accounts, ...data.accounts];
+  sortAccounts();
+  lastSeq = Math.max(lastSeq, ...data.entries.map((e) => e.seq));
+  await openAccount(data.accounts[0]?.id);
+  flashStatus(`Imported ${data.accounts.length} account${data.accounts.length === 1 ? "" : "s"}, ${data.entries.length} transaction${data.entries.length === 1 ? "" : "s"}`);
 }
 
-// ── Page title ──────────────────────────────────────────────────────────────
+// ── Account name (the page title) ───────────────────────────────────────────
 
-let pageTitle = DEFAULT_TITLE;
+function showTitle() {
+  $("title-text").textContent = account ? account.name : "No accounts";
+  document.title = account ? `${APP_NAME} - ${account.name}` : APP_NAME;
+  $("edit-title").hidden = !account;
+}
+
+function startTitleEdit() {
+  if (!account || $("title-input")) return;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.id = "title-input";
+  input.value = account.name;
+  input.setAttribute("aria-label", "Account name");
+  $("account-button").hidden = true;
+  $("edit-title").hidden = true;
+  $("account-button").after(input);
+  input.focus();
+  input.select();
+
+  const editing = account;
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    const value = input.value.trim();
+    input.remove();
+    $("account-button").hidden = false;
+    if (save && value && value !== editing.name) {
+      editing.name = value;
+      await write((store) => store.put(editing), ACCOUNTS);
+      sortAccounts();
+    }
+    showTitle();
+  };
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") finish(true).catch(fail);
+    if (ev.key === "Escape") finish(false).catch(fail);
+  });
+  input.addEventListener("blur", () => finish(true).catch(fail));
+}
+
 // Optional columns, switched from the settings menu. Each choice is saved under its key in the settings store.
 const OPTIONAL_COLUMNS = {
   showCategories: { item: "menu-categories", hiddenClass: "hide-categories", initial: true },
@@ -332,44 +583,6 @@ async function toggleColumn(key) {
   render(); // checkpoint rows span the columns showing
   showColumns();
   await write((store) => store.put(value, key), SETTINGS);
-}
-
-function showTitle() {
-  $("title-text").textContent = pageTitle;
-  document.title = `${APP_NAME} - ${pageTitle}`;
-}
-
-function startTitleEdit() {
-  const input = document.createElement("input");
-  input.type = "text";
-  input.id = "title-input";
-  input.value = pageTitle;
-  input.setAttribute("aria-label", "Page title");
-  $("title-text").replaceWith(input);
-  $("edit-title").hidden = true;
-  input.focus();
-  input.select();
-
-  let done = false;
-  const finish = async (save) => {
-    if (done) return;
-    done = true;
-    const value = input.value.trim() || DEFAULT_TITLE;
-    const span = document.createElement("span");
-    span.id = "title-text";
-    input.replaceWith(span);
-    $("edit-title").hidden = false;
-    if (save && value !== pageTitle) {
-      pageTitle = value;
-      await write((store) => store.put(value, "title"), SETTINGS);
-    }
-    showTitle();
-  };
-  input.addEventListener("keydown", (ev) => {
-    if (ev.key === "Enter") finish(true).catch(fail);
-    if (ev.key === "Escape") finish(false).catch(fail);
-  });
-  input.addEventListener("blur", () => finish(true).catch(fail));
 }
 
 function toCents(value) {
@@ -530,6 +743,7 @@ function setAmount(el, cents) {
 }
 
 function render() {
+  document.body.classList.toggle("no-account", !account); // with no account, only the empty-state panel shows
   const tbody = $("entries");
   tbody.replaceChildren();
   const today = todayString();
@@ -865,26 +1079,6 @@ function sortCheckpoints() {
   checkpoints.sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
 }
 
-async function loadSettings() {
-  const store = db.transaction(SETTINGS).objectStore(SETTINGS);
-  const [title, cats, notes, cps] = await Promise.all([
-    request(store.get("title")),
-    request(store.get("showCategories")),
-    request(store.get("showNotes")),
-    request(db.transaction(CHECKPOINTS).objectStore(CHECKPOINTS).getAll()),
-  ]);
-  if (typeof title === "string" && title) pageTitle = title;
-  showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
-  showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
-  showColumns();
-  checkpoints = cps.map(snapshotWithPayees);
-  const renamed = checkpoints.filter((cp, i) => cp !== cps[i]);
-  if (renamed.length) await write((store) => renamed.forEach((cp) => store.put(cp)), CHECKPOINTS);
-  sortCheckpoints();
-  await trimToSpans();
-  showTitle();
-}
-
 async function addCheckpoint(entry) {
   const at = { date: entry.date, seq: entry.seq };
   const replaced = checkpoints.filter((cp) => cp.date === at.date && cp.seq === at.seq);
@@ -892,7 +1086,7 @@ async function addCheckpoint(entry) {
   const prev = others.filter((x) => covers(at, x)).pop() ?? null;
   const next = others.find((x) => !covers(at, x)) ?? null;
   const list = entries.filter((e) => covers(at, e) && !(prev && covers(prev, e)));
-  const cp = { id: newId(), date: at.date, seq: at.seq, span: true, snapshot: snapshotOf(list), created: Date.now() };
+  const cp = { id: newId(), account: account.id, date: at.date, seq: at.seq, span: true, snapshot: snapshotOf(list), created: Date.now() };
 
   // A checkpoint set inside the next one's span takes over the front of that span, accepting it as it stands now.
   let nextUpdated = null;
@@ -1255,6 +1449,7 @@ function duplicateEntry(entry) {
 function closeRowMenu() {
   $("row-menu").hidden = true;
   $("settings-menu").hidden = true;
+  $("account-menu").hidden = true;
 }
 
 // list: the highlighted entries the menu acts on. Duplicate works on one row only and is greyed out for several.
@@ -1345,7 +1540,7 @@ function fail(err) {
 
 // Arrow keys move the highlight and Enter edits it, unless the keys are going to a field.
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && !($("row-menu").hidden && $("settings-menu").hidden)) {
+  if (ev.key === "Escape" && !($("row-menu").hidden && $("settings-menu").hidden && $("account-menu").hidden)) {
     closeRowMenu();
     return;
   }
@@ -1379,8 +1574,16 @@ $("settings").addEventListener("click", (ev) => {
 $("settings-menu").addEventListener("click", (ev) => ev.stopPropagation());
 $("menu-export").addEventListener("click", () => {
   closeRowMenu();
-  exportRegister();
+  exportRegister().catch(fail);
 });
+$("account-button").addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  const open = $("account-menu").hidden;
+  closeRowMenu();
+  if (open) openAccountMenu().catch(fail);
+});
+$("account-menu").addEventListener("click", (ev) => ev.stopPropagation());
+$("empty-new").addEventListener("click", () => newAccount().catch(fail));
 $("menu-import").addEventListener("click", () => {
   closeRowMenu();
   $("import-file").value = "";
@@ -1435,10 +1638,4 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
 $("edit-title").addEventListener("click", startTitleEdit);
 
-loadEntries()
-  .then(loadSettings)
-  .then(() => {
-    render();
-    // Open with the highlighted entry as near the middle of the register as it can go.
-    $("entries").querySelector("tr.selected")?.scrollIntoView({ block: "center" });
-  }, fail);
+start().catch(fail);

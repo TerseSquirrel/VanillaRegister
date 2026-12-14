@@ -2,6 +2,7 @@
 const DB_NAME = "vanilla-register";
 const STORE = "entries";
 const SETTINGS = "settings";
+const CHECKPOINTS = "checkpoints";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
 const DEFAULT_TITLE = "Checking";
@@ -48,11 +49,21 @@ function request(req) {
 }
 
 function openDb() {
-  const req = indexedDB.open(DB_NAME, 2);
+  const req = indexedDB.open(DB_NAME, 3);
   req.onupgradeneeded = () => {
     const d = req.result;
     if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: "id" });
     if (!d.objectStoreNames.contains(SETTINGS)) d.createObjectStore(SETTINGS); // v2: page title
+    if (!d.objectStoreNames.contains(CHECKPOINTS)) {
+      // v3: one record per checkpoint, so a save writes only the checkpoint that changed.
+      const cps = d.createObjectStore(CHECKPOINTS, { keyPath: "id" });
+      const settings = req.transaction.objectStore(SETTINGS);
+      const old = settings.get("checkpoints");
+      old.onsuccess = () => {
+        if (Array.isArray(old.result)) old.result.forEach((cp) => cps.put(cp));
+        settings.delete("checkpoints");
+      };
+    }
   };
   return request(req);
 }
@@ -599,31 +610,40 @@ function amountText(x) {
   return x.debit ? "-" + formatCents(x.debit) : "+" + formatCents(x.credit);
 }
 
-async function saveCheckpoints() {
-  await write((store) => store.put(checkpoints, "checkpoints"), SETTINGS);
+function sortCheckpoints() {
+  checkpoints.sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
 }
 
 async function loadSettings() {
   const store = db.transaction(SETTINGS).objectStore(SETTINGS);
-  const [title, cps] = await Promise.all([request(store.get("title")), request(store.get("checkpoints"))]);
+  const [title, cps] = await Promise.all([
+    request(store.get("title")),
+    request(db.transaction(CHECKPOINTS).objectStore(CHECKPOINTS).getAll()),
+  ]);
   if (typeof title === "string" && title) pageTitle = title;
-  if (Array.isArray(cps)) checkpoints = cps;
+  checkpoints = cps;
+  sortCheckpoints();
   showTitle();
 }
 
 async function addCheckpoint(entry) {
   const list = entries.filter((e) => e.date < entry.date || (e.date === entry.date && e.seq <= entry.seq));
-  checkpoints = checkpoints.filter((cp) => !(cp.date === entry.date && cp.seq === entry.seq));
-  checkpoints.push({
+  const replaced = checkpoints.filter((cp) => cp.date === entry.date && cp.seq === entry.seq);
+  const cp = {
     id: newId(),
     date: entry.date,
     seq: entry.seq,
     balance: sumOf(list),
     snapshot: snapshotOf(list),
     created: Date.now(),
-  });
-  checkpoints.sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
-  await saveCheckpoints();
+  };
+  await write((store) => {
+    replaced.forEach((old) => store.delete(old.id));
+    store.put(cp);
+  }, CHECKPOINTS);
+  checkpoints = checkpoints.filter((x) => !replaced.includes(x));
+  checkpoints.push(cp);
+  sortCheckpoints();
   render();
 }
 
@@ -631,14 +651,14 @@ async function addCheckpoint(entry) {
 async function acceptCheckpoint(cp) {
   const list = entries.filter((e) => covers(cp, e));
   Object.assign(cp, { balance: sumOf(list), snapshot: snapshotOf(list), created: Date.now() });
-  await saveCheckpoints();
+  await write((store) => store.put(cp), CHECKPOINTS);
   render();
 }
 
 async function removeCheckpoint(cp) {
   if (!confirm(`Remove the checkpoint at ${cp.date}?`)) return;
+  await write((store) => store.delete(cp.id), CHECKPOINTS);
   checkpoints = checkpoints.filter((x) => x.id !== cp.id);
-  await saveCheckpoints();
   render();
 }
 

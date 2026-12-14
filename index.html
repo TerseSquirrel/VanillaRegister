@@ -24,6 +24,7 @@
       <tr>
         <th class="date">Date</th>
         <th class="desc">Description</th>
+        <th class="category">Category</th>
         <th class="num">Debit</th>
         <th class="num">Credit</th>
         <th class="num">Balance</th>
@@ -36,6 +37,7 @@
       <tr id="new-entry">
         <td><input type="date" id="in-date" required></td>
         <td><input type="text" id="in-desc" placeholder="Description" list="desc-list" autocomplete="off" required></td>
+        <td class="category"><input type="text" id="in-category" placeholder="Category" list="category-list" autocomplete="off"></td>
         <td><input type="number" id="in-debit" min="0" step="0.01" placeholder="0.00"></td>
         <td><input type="number" id="in-credit" min="0" step="0.01" placeholder="0.00"></td>
         <td class="actions"><button type="button" id="add">Add</button><button type="button" id="reset">Clear</button></td>
@@ -45,7 +47,7 @@
             <option value="F" title="Future" selected>F</option>
           </select>
         </td>
-        <td><input type="text" id="in-notes" placeholder="Notes" list="notes-list" autocomplete="off"></td>
+        <td class="notes"><input type="text" id="in-notes" placeholder="Notes" list="notes-list" autocomplete="off"></td>
       </tr>
     </tfoot>
   </table>
@@ -62,6 +64,9 @@
     <li class="item" role="menuitem" id="menu-import">Import…</li>
     <li class="item" role="menuitem" id="menu-export">Export</li>
     <li class="divider" role="separator"></li>
+    <li class="item" role="menuitemcheckbox" id="menu-categories" aria-checked="true">Show Categories</li>
+    <li class="item" role="menuitemcheckbox" id="menu-notes" aria-checked="true">Show Notes</li>
+    <li class="divider" role="separator"></li>
     <li class="item" role="menuitem" id="menu-about">About</li>
   </ul>
   <input type="file" id="import-file" accept=".json,application/json" hidden>
@@ -77,9 +82,10 @@
     <form method="dialog"><button type="submit" autofocus>Close</button></form>
   </dialog>
 
-  <!-- Suggestions for quick entry: descriptions and notes used two or more times. -->
+  <!-- Suggestions for quick entry: descriptions and notes used two or more times, every category used. -->
   <datalist id="desc-list"></datalist>
   <datalist id="notes-list"></datalist>
+  <datalist id="category-list"></datalist>
 
   <script src="app.js"></script>
 </body>

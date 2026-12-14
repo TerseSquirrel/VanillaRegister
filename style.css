@@ -283,9 +283,18 @@ tbody tr.due.selected td:first-child {
   color: #c62828;
 }
 
-.date { width: 8rem; }
+/* Fixed layout: these widths hold whatever the rows contain; Description and Notes share what is left. */
+#register { table-layout: fixed; }
+.date { width: 6.5rem; }
 .status { width: 4rem; text-align: center; }
 td.status { text-align: center; }
+.category { width: 9rem; }
+/* Debit, Credit and Balance hold a 7-figure amount, "-9,999,999.99", without growing. */
+#register th.num { width: 7.5rem; }
+
+/* Settings → Show Categories; hidden cells keep their place, so column numbers never shift. */
+.hide-categories .category,
+.hide-notes .notes { display: none; }
 
 tfoot td {
   background: #f0eee9;
@@ -303,6 +312,15 @@ td input, td select {
 
 td input[type="number"] {
   text-align: right;
+}
+
+/* The calendar icon would need a wider Date column; a click anywhere on the field opens the picker instead. */
+td input[type="date"] {
+  padding-inline: 2px;
+}
+
+td input[type="date"]::-webkit-calendar-picker-indicator {
+  display: none;
 }
 
 td.actions {

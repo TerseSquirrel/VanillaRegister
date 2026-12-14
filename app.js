@@ -120,6 +120,7 @@ function sampleEntries() {
     debit,
     credit,
     status,
+    category: "",
     notes: "",
   }));
 }
@@ -213,6 +214,7 @@ function readBackup(data) {
       debit: e.debit,
       credit: e.credit,
       status: normalStatus(e.status),
+      category: String(e.category ?? ""),
       notes: String(e.notes ?? ""),
     };
   });
@@ -271,6 +273,50 @@ async function importRegister(file) {
 // ── Page title ──────────────────────────────────────────────────────────────
 
 let pageTitle = DEFAULT_TITLE;
+// Optional columns, switched from the settings menu. Each choice is saved under its key in the settings store.
+const OPTIONAL_COLUMNS = {
+  showCategories: { item: "menu-categories", hiddenClass: "hide-categories", initial: true },
+  showNotes: { item: "menu-notes", hiddenClass: "hide-notes", initial: true },
+};
+let showCategories = OPTIONAL_COLUMNS.showCategories.initial;
+let showNotes = OPTIONAL_COLUMNS.showNotes.initial;
+
+function showColumns() {
+  const on = { showCategories, showNotes };
+  for (const [key, col] of Object.entries(OPTIONAL_COLUMNS)) {
+    document.body.classList.toggle(col.hiddenClass, !on[key]);
+    $(col.item).classList.toggle("current", on[key]);
+    $(col.item).setAttribute("aria-checked", String(on[key]));
+  }
+  sizeNotes();
+}
+
+// Description and Notes share what the fixed-width columns leave: equally while Category shows. With Category
+// hidden, the room it gave up goes 2:1 to Description and Notes; with Notes hidden, Description takes it all.
+// CSS cannot say this (a fixed-layout table ignores widths that mix % and rem), so Notes gets a width here.
+function sizeNotes() {
+  const notes = document.querySelector("#register th.notes");
+  notes.style.width = "";
+  if (showCategories || !showNotes) return;
+  const category = document.querySelector("#register th.category");
+  const desc = document.querySelector("#register th.desc");
+  // The width Category takes when shown: its CSS width plus padding and border.
+  const style = getComputedStyle(category);
+  const freed = parseFloat(style.width) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth);
+  const shared = desc.offsetWidth + notes.offsetWidth; // both auto now, so this is all the room left
+  const notesCol = (shared - freed) / 2 + freed / 3;
+  const pad = notes.offsetWidth - parseFloat(getComputedStyle(notes).width);
+  notes.style.width = Math.round(notesCol - pad) + "px";
+}
+
+window.addEventListener("resize", sizeNotes);
+
+async function toggleColumn(key) {
+  const value = key === "showNotes" ? (showNotes = !showNotes) : (showCategories = !showCategories);
+  render(); // checkpoint rows span the columns showing
+  showColumns();
+  await write((store) => store.put(value, key), SETTINGS);
+}
 
 function showTitle() {
   $("title-text").textContent = pageTitle;
@@ -399,7 +445,7 @@ function button(icon, label, onClick) {
 
 // Fill a datalist with the values of one field used two or more times: most used first, then most recent,
 // spelled as last entered. Matching ignores case and surrounding space.
-function fillSuggestions(listId, field) {
+function fillSuggestions(listId, field, minCount = 2) {
   const seen = new Map(); // key -> { text, count, last }
   entries.forEach((e, i) => {
     const text = (e[field] || "").trim();
@@ -411,7 +457,7 @@ function fillSuggestions(listId, field) {
     seen.set(key, s);
   });
   const top = [...seen.values()]
-    .filter((s) => s.count >= 2)
+    .filter((s) => s.count >= minCount)
     .sort((a, b) => b.count - a.count || b.last - a.last)
     .slice(0, 50);
   $(listId).replaceChildren(...top.map((s) => new Option(s.text)));
@@ -420,10 +466,11 @@ function fillSuggestions(listId, field) {
 function refreshSuggestions() {
   fillSuggestions("desc-list", "description");
   fillSuggestions("notes-list", "notes");
+  fillSuggestions("category-list", "category", 1);
 }
 
-// Picking a known description fills the amount and notes from the latest entry with it, only where still empty.
-function autofillFrom(desc, debit, credit, notes, excludeId = null) {
+// Picking a known description fills the amount, notes and category from the latest entry with it, only where still empty.
+function autofillFrom(desc, debit, credit, notes, category, excludeId = null) {
   const key = desc.value.trim().toLowerCase();
   if (!key) return;
   const last = entries.findLast((e) => e.id !== excludeId && e.description.trim().toLowerCase() === key);
@@ -433,11 +480,12 @@ function autofillFrom(desc, debit, credit, notes, excludeId = null) {
     else if (last.credit) credit.value = centsToInput(last.credit);
   }
   if (!notes.value && last.notes) notes.value = last.notes;
+  if (!category.value && last.category) category.value = last.category;
 }
 
 // Autofill on a pick from the suggestion list, or on leaving the field with a full known description typed.
-function wireAutofill(desc, debit, credit, notes, excludeId = null) {
-  const run = () => autofillFrom(desc, debit, credit, notes, excludeId);
+function wireAutofill(desc, debit, credit, notes, category, excludeId = null) {
+  const run = () => autofillFrom(desc, debit, credit, notes, category, excludeId);
   desc.addEventListener("input", (ev) => {
     if (ev.inputType === "insertReplacementText" || ev.inputType === undefined) run();
   });
@@ -507,14 +555,20 @@ function render() {
       pairAmounts(debitCell.firstChild, creditCell.firstChild);
       const descCell = inputCell("text", e.description);
       const notesCell = inputCell("text", e.notes);
+      notesCell.className = "notes";
+      const categoryCell = inputCell("text", e.category ?? "", { placeholder: "Category" });
+      categoryCell.className = "category";
+      categoryCell.firstChild.setAttribute("list", "category-list");
+      categoryCell.firstChild.autocomplete = "off";
       descCell.firstChild.setAttribute("list", "desc-list");
       notesCell.firstChild.setAttribute("list", "notes-list");
       descCell.firstChild.autocomplete = "off";
       notesCell.firstChild.autocomplete = "off";
-      wireAutofill(descCell.firstChild, debitCell.firstChild, creditCell.firstChild, notesCell.firstChild, e.id);
+      wireAutofill(descCell.firstChild, debitCell.firstChild, creditCell.firstChild, notesCell.firstChild, categoryCell.firstChild, e.id);
       tr.append(
         inputCell("date", e.date),
         descCell,
+        categoryCell,
         debitCell,
         creditCell,
         actions,
@@ -530,11 +584,12 @@ function render() {
       tr.append(
         cell(e.date),
         cell(e.description),
+        cell(e.category ?? "", "category"),
         cell(e.debit ? formatCents(e.debit) : "", "num"),
         cell(e.credit ? formatCents(e.credit) : "", "num"),
         cell(formatCents(balance), "num " + signClass(balance)),
         cell(e.status, "status"),
-        cell(e.notes)
+        cell(e.notes, "notes")
       );
       tr.addEventListener("mousedown", (ev) => {
         if (ev.button !== 0) return;
@@ -559,6 +614,7 @@ function render() {
 
   setAmount($("current-balance"), current);
   setAmount($("future-balance"), balance);
+  sizeNotes(); // the rows may have brought in a scrollbar, narrowing the table
   refreshSuggestions();
 
   const due = entries.filter((e) => e.date <= today && e.status === "F").length;
@@ -591,7 +647,32 @@ function render() {
 
 // ── Copy to clipboard ───────────────────────────────────────────────────────
 
-const COPY_HEADERS = ["Date", "Description", "Debit", "Credit", "Balance", "Status", "Notes"];
+// Category and Notes are copied only while their columns are shown.
+function copyColumns() {
+  return [
+    "Date",
+    "Description",
+    ...(showCategories ? ["Category"] : []),
+    "Debit",
+    "Credit",
+    "Balance",
+    "Status",
+    ...(showNotes ? ["Notes"] : []),
+  ];
+}
+
+function copyValues(r, amount) {
+  return [
+    r.date,
+    r.description,
+    ...(showCategories ? [r.category ?? ""] : []),
+    r.debit ? amount(r.debit) : "",
+    r.credit ? amount(r.credit) : "",
+    amount(r.balance),
+    r.status,
+    ...(showNotes ? [r.notes ?? ""] : []),
+  ];
+}
 
 // The rows, in register order, with the running balance each one shows.
 function copyRows(list) {
@@ -610,27 +691,16 @@ function formatCopy(rows, format, header) {
   if (format === "csv") {
     const plain = (cents) => (cents / 100).toFixed(2);
     const field = (v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
-    const lines = rows.map((r) =>
-      [r.date, r.description, r.debit ? plain(r.debit) : "", r.credit ? plain(r.credit) : "", plain(r.balance), r.status, r.notes ?? ""]
-        .map((v) => field(String(v)))
-        .join(",")
-    );
-    return [...(header ? [COPY_HEADERS.join(",")] : []), ...lines].join("\r\n") + "\r\n";
+    const lines = rows.map((r) => copyValues(r, plain).map((v) => field(String(v))).join(","));
+    return [...(header ? [copyColumns().join(",")] : []), ...lines].join("\r\n") + "\r\n";
   }
   const table = [
-    ...(header ? [COPY_HEADERS] : []),
-    ...rows.map((r) => [
-      r.date,
-      r.description,
-      r.debit ? formatCents(r.debit) : "",
-      r.credit ? formatCents(r.credit) : "",
-      formatCents(r.balance),
-      r.status,
-      r.notes ?? "",
-    ]),
+    ...(header ? [copyColumns()] : []),
+    ...rows.map((r) => copyValues(r, formatCents)),
   ];
-  const right = new Set([2, 3, 4]); // amounts line up on the right
-  const widths = COPY_HEADERS.map((_, c) => Math.max(...table.map((row) => row[c].length)));
+  const first = showCategories ? 3 : 2;
+  const right = new Set([first, first + 1, first + 2]); // amounts line up on the right
+  const widths = copyColumns().map((_, c) => Math.max(...table.map((row) => row[c].length)));
   return (
     table
       .map((row) =>
@@ -781,11 +851,16 @@ function sortCheckpoints() {
 
 async function loadSettings() {
   const store = db.transaction(SETTINGS).objectStore(SETTINGS);
-  const [title, cps] = await Promise.all([
+  const [title, cats, notes, cps] = await Promise.all([
     request(store.get("title")),
+    request(store.get("showCategories")),
+    request(store.get("showNotes")),
     request(db.transaction(CHECKPOINTS).objectStore(CHECKPOINTS).getAll()),
   ]);
   if (typeof title === "string" && title) pageTitle = title;
+  showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
+  showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
+  showColumns();
   checkpoints = cps;
   sortCheckpoints();
   await trimToSpans();
@@ -893,7 +968,8 @@ function checkpointRow(r) {
   const tr = document.createElement("tr");
   tr.className = "checkpoint" + (r.changes.length || r.off ? " drift" : "");
   const td = document.createElement("td");
-  td.colSpan = 7;
+  // Span only the columns showing: a span past them adds a phantom column that takes room from Description.
+  td.colSpan = 6 + showCategories + showNotes;
   const line = document.createElement("div");
   line.className = "cp-line";
   const label = document.createElement("span");
@@ -1030,6 +1106,7 @@ function readRow(inputs) {
     debit: toCents(inputs.debit.value),
     credit: toCents(inputs.credit.value),
     status: normalStatus(inputs.status.value),
+    category: inputs.category.value.trim(),
     notes: inputs.notes.value.trim(),
   };
 }
@@ -1054,6 +1131,7 @@ async function addEntry() {
   const inputs = {
     date: $("in-date"),
     desc: $("in-desc"),
+    category: $("in-category"),
     debit: $("in-debit"),
     credit: $("in-credit"),
     status: $("in-status"),
@@ -1075,7 +1153,7 @@ async function addEntry() {
 // Empty the new-entry row; the date goes back to today only when asked (Add keeps it for the next entry).
 function resetNewEntry(resetDate = true) {
   if (resetDate) $("in-date").value = todayString();
-  for (const id of ["in-desc", "in-debit", "in-credit", "in-notes"]) $(id).value = "";
+  for (const id of ["in-desc", "in-category", "in-debit", "in-credit", "in-notes"]) $(id).value = "";
   $("in-status").value = DEFAULT_STATUS;
 }
 
@@ -1094,10 +1172,10 @@ function cancelEdit() {
 }
 
 async function saveEdit(tr) {
-  const [date, desc, debit, credit, , status, notes] = [...tr.cells].map((td) =>
+  const [date, desc, category, debit, credit, , status, notes] = [...tr.cells].map((td) =>
     td.querySelector("input, select")
   );
-  const inputs = { date, desc, debit, credit, status, notes };
+  const inputs = { date, desc, category, debit, credit, status, notes };
   const updated = readRow(inputs);
   if (!validate(updated, inputs)) return;
 
@@ -1149,6 +1227,7 @@ function duplicateEntry(entry) {
   $("in-credit").value = centsToInput(entry.credit);
   $("in-status").value = DEFAULT_STATUS;
   $("in-notes").value = entry.notes;
+  $("in-category").value = entry.category ?? "";
   $("in-desc").focus();
   $("in-desc").select();
 }
@@ -1293,6 +1372,12 @@ $("import-file").addEventListener("change", () => {
   const file = $("import-file").files[0];
   if (file) importRegister(file).catch(fail);
 });
+for (const [key, col] of Object.entries(OPTIONAL_COLUMNS)) {
+  $(col.item).addEventListener("click", () => {
+    closeRowMenu();
+    toggleColumn(key).catch(fail);
+  });
+}
 $("menu-about").addEventListener("click", () => {
   closeRowMenu();
   $("about-version").textContent = APP_VERSION;
@@ -1307,13 +1392,25 @@ $("row-menu").addEventListener("click", (ev) => ev.stopPropagation());
 setIcon($("reset"), "cancel", "Clear");
 $("reset").addEventListener("click", () => resetNewEntry());
 pairAmounts($("in-debit"), $("in-credit"));
-wireAutofill($("in-desc"), $("in-debit"), $("in-credit"), $("in-notes"));
+wireAutofill($("in-desc"), $("in-debit"), $("in-credit"), $("in-notes"), $("in-category"));
 document.querySelector(".scroll").addEventListener("scroll", closeRowMenu);
 $("add").addEventListener("click", () => addEntry().catch(fail));
 $("new-entry").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter") addEntry().catch(fail);
 });
 $("in-date").value = todayString();
+
+// The date fields hide their calendar icon to fit the Date column, so a click opens the picker.
+document.addEventListener("click", (ev) => {
+  const input = ev.target.closest?.('td input[type="date"]');
+  if (input && input.showPicker) {
+    try {
+      input.showPicker();
+    } catch {
+      // Not allowed here (no user gesture, or cross-origin frame); typing the date still works.
+    }
+  }
+});
 
 // Ask the browser not to clear this data under storage pressure.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();

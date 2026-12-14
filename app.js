@@ -15,6 +15,19 @@ const STATUSES = [
 ];
 const DEFAULT_STATUS = "F";
 
+// The payee was called "description" before; records saved then are renamed as they load or import.
+function withPayee(rec) {
+  if (!rec || !("description" in rec)) return rec;
+  const { description, ...rest } = rec;
+  return { ...rest, payee: rec.payee ?? description };
+}
+
+function snapshotWithPayees(cp) {
+  const recs = Object.values(cp.snapshot ?? {});
+  if (!recs.some((r) => r && "description" in r)) return cp;
+  return { ...cp, snapshot: Object.fromEntries(Object.entries(cp.snapshot).map(([id, r]) => [id, withPayee(r)])) };
+}
+
 function normalStatus(s) {
   if (s === "R" || s === "C") return "R"; // C (cleared) came from the first version
   return "F";
@@ -89,7 +102,7 @@ async function migrateLegacy() {
   if (!Array.isArray(legacy) || legacy.length === 0) return;
   const base = nextSeq();
   await write((store) =>
-    legacy.forEach((e, i) => store.put({ ...e, id: e.id || newId(), seq: base + i }))
+    legacy.forEach((e, i) => store.put({ ...withPayee(e), id: e.id || newId(), seq: base + i }))
   );
   lastSeq = base + legacy.length;
   localStorage.removeItem(LEGACY_KEY);
@@ -112,11 +125,11 @@ function sampleEntries() {
     [day(m + 1, 0), "Paycheck", 0, 161803, "F"], // day 0 of next month = last day of this one
     [day(m + 1, 1), "Rent", 271828, 0, "F"],
   ];
-  return rows.map(([date, description, debit, credit, status]) => ({
+  return rows.map(([date, payee, debit, credit, status]) => ({
     id: newId(),
     seq: nextSeq(),
     date,
-    description,
+    payee,
     debit,
     credit,
     status,
@@ -144,11 +157,13 @@ async function loadEntries() {
   entries = await request(db.transaction(STORE).objectStore(STORE).getAll());
   for (const e of entries) lastSeq = Math.max(lastSeq, e.seq || 0);
   await seedFirstVisit();
-  const fixed = entries.filter((e) => e.status !== normalStatus(e.status));
-  if (fixed.length) {
-    for (const e of fixed) e.status = normalStatus(e.status);
-    await write((store) => fixed.forEach((e) => store.put(e)));
-  }
+  const loaded = entries;
+  entries = entries.map((e) => {
+    const fixed = withPayee(e);
+    return fixed.status === normalStatus(fixed.status) ? fixed : { ...fixed, status: normalStatus(fixed.status) };
+  });
+  const fixed = entries.filter((e, i) => e !== loaded[i]);
+  if (fixed.length) await write((store) => fixed.forEach((e) => store.put(e)));
   sortEntries();
 }
 
@@ -164,7 +179,7 @@ async function putEntry(entry) {
 // ── Import and export ───────────────────────────────────────────────────────
 
 // A backup is one JSON file holding everything the register keeps: title, entries and checkpoints.
-const BACKUP_FORMAT = 1;
+const BACKUP_FORMAT = 2; // 2: "payee"; format 1 called it "description" and still imports
 
 function exportRegister() {
   const backup = {
@@ -193,7 +208,8 @@ function readBackup(data) {
     throw new Error(why);
   };
   if (!data || typeof data !== "object" || data.app !== APP_NAME) bad("This is not a Vanilla Register backup.");
-  if (data.format !== BACKUP_FORMAT) bad(`This backup is format ${data.format}; this version reads format ${BACKUP_FORMAT}.`);
+  if (data.format !== 1 && data.format !== BACKUP_FORMAT)
+    bad(`This backup is format ${data.format}; this version reads formats 1 to ${BACKUP_FORMAT}.`);
   if (!Array.isArray(data.entries)) bad("The backup has no list of transactions.");
   const isDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
   const isCents = (n) => Number.isInteger(n) && n >= 0;
@@ -210,7 +226,7 @@ function readBackup(data) {
       id: e.id,
       seq: e.seq,
       date: e.date,
-      description: String(e.description ?? ""),
+      payee: String(e.payee ?? e.description ?? ""),
       debit: e.debit,
       credit: e.credit,
       status: normalStatus(e.status),
@@ -223,7 +239,7 @@ function readBackup(data) {
   const checkpointList = cps.map((cp, i) => {
     if (!cp || typeof cp.id !== "string" || !isDate(cp.date) || !Number.isFinite(cp.seq) || typeof cp.snapshot !== "object" || !cp.snapshot)
       bad(`Checkpoint ${i + 1} is not complete.`);
-    return cp;
+    return snapshotWithPayees(cp);
   });
   const title = typeof data.title === "string" && data.title.trim() ? data.title.trim() : DEFAULT_TITLE;
   return { title, entries: list, checkpoints: checkpointList, exported: data.exported };
@@ -291,19 +307,19 @@ function showColumns() {
   sizeNotes();
 }
 
-// Description and Notes share what the fixed-width columns leave: equally while Category shows. With Category
-// hidden, the room it gave up goes 2:1 to Description and Notes; with Notes hidden, Description takes it all.
+// Payee and Notes share what the fixed-width columns leave: equally while Category shows. With Category
+// hidden, the room it gave up goes 2:1 to Payee and Notes; with Notes hidden, Payee takes it all.
 // CSS cannot say this (a fixed-layout table ignores widths that mix % and rem), so Notes gets a width here.
 function sizeNotes() {
   const notes = document.querySelector("#register th.notes");
   notes.style.width = "";
   if (showCategories || !showNotes) return;
   const category = document.querySelector("#register th.category");
-  const desc = document.querySelector("#register th.desc");
+  const payee = document.querySelector("#register th.payee");
   // The width Category takes when shown: its CSS width plus padding and border.
   const style = getComputedStyle(category);
   const freed = parseFloat(style.width) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth);
-  const shared = desc.offsetWidth + notes.offsetWidth; // both auto now, so this is all the room left
+  const shared = payee.offsetWidth + notes.offsetWidth; // both auto now, so this is all the room left
   const notesCol = (shared - freed) / 2 + freed / 3;
   const pad = notes.offsetWidth - parseFloat(getComputedStyle(notes).width);
   notes.style.width = Math.round(notesCol - pad) + "px";
@@ -464,16 +480,16 @@ function fillSuggestions(listId, field, minCount = 2) {
 }
 
 function refreshSuggestions() {
-  fillSuggestions("desc-list", "description");
+  fillSuggestions("payee-list", "payee");
   fillSuggestions("notes-list", "notes");
   fillSuggestions("category-list", "category", 1);
 }
 
-// Picking a known description fills the amount, notes and category from the latest entry with it, only where still empty.
-function autofillFrom(desc, debit, credit, notes, category, excludeId = null) {
-  const key = desc.value.trim().toLowerCase();
+// Picking a known payee fills the amount, notes and category from the latest entry with it, only where still empty.
+function autofillFrom(payee, debit, credit, notes, category, excludeId = null) {
+  const key = payee.value.trim().toLowerCase();
   if (!key) return;
-  const last = entries.findLast((e) => e.id !== excludeId && e.description.trim().toLowerCase() === key);
+  const last = entries.findLast((e) => e.id !== excludeId && e.payee.trim().toLowerCase() === key);
   if (!last) return;
   if (!debit.value && !credit.value) {
     if (last.debit) debit.value = centsToInput(last.debit);
@@ -483,13 +499,13 @@ function autofillFrom(desc, debit, credit, notes, category, excludeId = null) {
   if (!category.value && last.category) category.value = last.category;
 }
 
-// Autofill on a pick from the suggestion list, or on leaving the field with a full known description typed.
-function wireAutofill(desc, debit, credit, notes, category, excludeId = null) {
-  const run = () => autofillFrom(desc, debit, credit, notes, category, excludeId);
-  desc.addEventListener("input", (ev) => {
+// Autofill on a pick from the suggestion list, or on leaving the field with a full known payee typed.
+function wireAutofill(payee, debit, credit, notes, category, excludeId = null) {
+  const run = () => autofillFrom(payee, debit, credit, notes, category, excludeId);
+  payee.addEventListener("input", (ev) => {
     if (ev.inputType === "insertReplacementText" || ev.inputType === undefined) run();
   });
-  desc.addEventListener("change", run);
+  payee.addEventListener("change", run);
 }
 
 // An entry is a debit or a credit, never both: typing an amount in one clears the other.
@@ -553,21 +569,21 @@ function render() {
       const debitCell = inputCell("number", centsToInput(e.debit), { min: "0", step: "0.01", placeholder: "0.00" });
       const creditCell = inputCell("number", centsToInput(e.credit), { min: "0", step: "0.01", placeholder: "0.00" });
       pairAmounts(debitCell.firstChild, creditCell.firstChild);
-      const descCell = inputCell("text", e.description);
+      const payeeCell = inputCell("text", e.payee);
       const notesCell = inputCell("text", e.notes);
       notesCell.className = "notes";
       const categoryCell = inputCell("text", e.category ?? "", { placeholder: "Category" });
       categoryCell.className = "category";
       categoryCell.firstChild.setAttribute("list", "category-list");
       categoryCell.firstChild.autocomplete = "off";
-      descCell.firstChild.setAttribute("list", "desc-list");
+      payeeCell.firstChild.setAttribute("list", "payee-list");
       notesCell.firstChild.setAttribute("list", "notes-list");
-      descCell.firstChild.autocomplete = "off";
+      payeeCell.firstChild.autocomplete = "off";
       notesCell.firstChild.autocomplete = "off";
-      wireAutofill(descCell.firstChild, debitCell.firstChild, creditCell.firstChild, notesCell.firstChild, categoryCell.firstChild, e.id);
+      wireAutofill(payeeCell.firstChild, debitCell.firstChild, creditCell.firstChild, notesCell.firstChild, categoryCell.firstChild, e.id);
       tr.append(
         inputCell("date", e.date),
-        descCell,
+        payeeCell,
         categoryCell,
         debitCell,
         creditCell,
@@ -583,7 +599,7 @@ function render() {
       tr.title = "Double-click to edit";
       tr.append(
         cell(e.date),
-        cell(e.description),
+        cell(e.payee),
         cell(e.category ?? "", "category"),
         cell(e.debit ? formatCents(e.debit) : "", "num"),
         cell(e.credit ? formatCents(e.credit) : "", "num"),
@@ -651,7 +667,7 @@ function render() {
 function copyColumns() {
   return [
     "Date",
-    "Description",
+    "Payee",
     ...(showCategories ? ["Category"] : []),
     "Debit",
     "Credit",
@@ -664,7 +680,7 @@ function copyColumns() {
 function copyValues(r, amount) {
   return [
     r.date,
-    r.description,
+    r.payee,
     ...(showCategories ? [r.category ?? ""] : []),
     r.debit ? amount(r.debit) : "",
     r.credit ? amount(r.credit) : "",
@@ -775,7 +791,7 @@ async function moveEntry(entry, step) {
 // Each checkpoint snapshots only its own span: the entries after the previous checkpoint, up to and
 // including itself. Every entry is stored once, so storage grows with entries, not entries × checkpoints.
 // The balance a checkpoint vouches for is the sum of its span and every span before it.
-let checkpoints = []; // sorted: [{ id, date, seq, span: true, snapshot: { [entryId]: { date, seq, description, debit, credit } }, created }]
+let checkpoints = []; // sorted: [{ id, date, seq, span: true, snapshot: { [entryId]: { date, seq, payee, debit, credit } }, created }]
 
 function covers(cp, e) {
   return e.date < cp.date || (e.date === cp.date && e.seq <= cp.seq);
@@ -797,7 +813,7 @@ function inSpan(cp, e, prev = previousCheckpoint(cp)) {
 
 function snapshotOf(list) {
   const snap = {};
-  for (const e of list) snap[e.id] = { date: e.date, seq: e.seq, description: e.description, debit: e.debit, credit: e.credit };
+  for (const e of list) snap[e.id] = { date: e.date, seq: e.seq, payee: e.payee, debit: e.debit, credit: e.credit };
   return snap;
 }
 
@@ -861,7 +877,9 @@ async function loadSettings() {
   showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
   showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
   showColumns();
-  checkpoints = cps;
+  checkpoints = cps.map(snapshotWithPayees);
+  const renamed = checkpoints.filter((cp, i) => cp !== cps[i]);
+  if (renamed.length) await write((store) => renamed.forEach((cp) => store.put(cp)), CHECKPOINTS);
   sortCheckpoints();
   await trimToSpans();
   showTitle();
@@ -938,13 +956,13 @@ function checkpointReport(cp) {
   for (const e of inside) {
     const was = cp.snapshot[e.id];
     if (!was) {
-      changes.push(`Added: ${e.date} ${e.description} ${amountText(e)}`);
+      changes.push(`Added: ${e.date} ${e.payee} ${amountText(e)}`);
       changedIds.push(e.id);
     } else if (was.date !== e.date || was.debit !== e.debit || was.credit !== e.credit) {
       const parts = [];
       if (was.date !== e.date) parts.push(`date ${was.date} → ${e.date}`);
       if (was.debit !== e.debit || was.credit !== e.credit) parts.push(`amount ${amountText(was)} → ${amountText(e)}`);
-      changes.push(`Changed: ${e.description}, ${parts.join(", ")}`);
+      changes.push(`Changed: ${e.payee}, ${parts.join(", ")}`);
       changedIds.push(e.id);
     }
   }
@@ -954,8 +972,8 @@ function checkpointReport(cp) {
     const now = entries.find((e) => e.id === id);
     changes.push(
       now
-        ? `Moved out: ${was.description} ${amountText(was)}, date ${was.date} → ${now.date}`
-        : `Deleted: ${was.date} ${was.description} ${amountText(was)}`
+        ? `Moved out: ${was.payee} ${amountText(was)}, date ${was.date} → ${now.date}`
+        : `Deleted: ${was.date} ${was.payee} ${amountText(was)}`
     );
   }
   const covered = entries.filter((e) => covers(cp, e));
@@ -968,7 +986,7 @@ function checkpointRow(r) {
   const tr = document.createElement("tr");
   tr.className = "checkpoint" + (r.changes.length || r.off ? " drift" : "");
   const td = document.createElement("td");
-  // Span only the columns showing: a span past them adds a phantom column that takes room from Description.
+  // Span only the columns showing: a span past them adds a phantom column that takes room from Payee.
   td.colSpan = 6 + showCategories + showNotes;
   const line = document.createElement("div");
   line.className = "cp-line";
@@ -1102,7 +1120,7 @@ function selectedEntries() {
 function readRow(inputs) {
   return {
     date: inputs.date.value,
-    description: inputs.desc.value.trim(),
+    payee: inputs.payee.value.trim(),
     debit: toCents(inputs.debit.value),
     credit: toCents(inputs.credit.value),
     status: normalStatus(inputs.status.value),
@@ -1116,8 +1134,8 @@ function validate(entry, inputs) {
     inputs.date.focus();
     return false;
   }
-  if (!entry.description) {
-    inputs.desc.focus();
+  if (!entry.payee) {
+    inputs.payee.focus();
     return false;
   }
   if (entry.debit && entry.credit) {
@@ -1130,7 +1148,7 @@ function validate(entry, inputs) {
 async function addEntry() {
   const inputs = {
     date: $("in-date"),
-    desc: $("in-desc"),
+    payee: $("in-payee"),
     category: $("in-category"),
     debit: $("in-debit"),
     credit: $("in-credit"),
@@ -1146,14 +1164,14 @@ async function addEntry() {
   await putEntry({ id, seq: nextSeq(), ...entry });
   selectOnly(id);
   resetNewEntry(false);
-  inputs.desc.focus();
+  inputs.payee.focus();
   render();
 }
 
 // Empty the new-entry row; the date goes back to today only when asked (Add keeps it for the next entry).
 function resetNewEntry(resetDate = true) {
   if (resetDate) $("in-date").value = todayString();
-  for (const id of ["in-desc", "in-category", "in-debit", "in-credit", "in-notes"]) $(id).value = "";
+  for (const id of ["in-payee", "in-category", "in-debit", "in-credit", "in-notes"]) $(id).value = "";
   $("in-status").value = DEFAULT_STATUS;
 }
 
@@ -1172,10 +1190,10 @@ function cancelEdit() {
 }
 
 async function saveEdit(tr) {
-  const [date, desc, category, debit, credit, , status, notes] = [...tr.cells].map((td) =>
+  const [date, payee, category, debit, credit, , status, notes] = [...tr.cells].map((td) =>
     td.querySelector("input, select")
   );
-  const inputs = { date, desc, category, debit, credit, status, notes };
+  const inputs = { date, payee, category, debit, credit, status, notes };
   const updated = readRow(inputs);
   if (!validate(updated, inputs)) return;
 
@@ -1194,7 +1212,7 @@ async function deleteEntries(list) {
   const touched = checkpointsTouched(...list);
   const question =
     (list.length === 1
-      ? `Delete "${list[0].description}" on ${list[0].date}?`
+      ? `Delete "${list[0].payee}" on ${list[0].date}?`
       : `Delete these ${list.length} transactions?`) +
     (touched.length
       ? `\n\n${list.length === 1 ? "It is" : "Some are"} on or before the checkpoint at ` +
@@ -1222,14 +1240,14 @@ async function setStatus(list, status) {
 // Copy an entry into the new-entry row: today's date and status F, not saved until Add.
 function duplicateEntry(entry) {
   $("in-date").value = todayString();
-  $("in-desc").value = entry.description;
+  $("in-payee").value = entry.payee;
   $("in-debit").value = centsToInput(entry.debit);
   $("in-credit").value = centsToInput(entry.credit);
   $("in-status").value = DEFAULT_STATUS;
   $("in-notes").value = entry.notes;
   $("in-category").value = entry.category ?? "";
-  $("in-desc").focus();
-  $("in-desc").select();
+  $("in-payee").focus();
+  $("in-payee").select();
 }
 
 // ── Right-click menu on a row ───────────────────────────────────────────────
@@ -1392,7 +1410,7 @@ $("row-menu").addEventListener("click", (ev) => ev.stopPropagation());
 setIcon($("reset"), "cancel", "Clear");
 $("reset").addEventListener("click", () => resetNewEntry());
 pairAmounts($("in-debit"), $("in-credit"));
-wireAutofill($("in-desc"), $("in-debit"), $("in-credit"), $("in-notes"), $("in-category"));
+wireAutofill($("in-payee"), $("in-debit"), $("in-credit"), $("in-notes"), $("in-category"));
 document.querySelector(".scroll").addEventListener("scroll", closeRowMenu);
 $("add").addEventListener("click", () => addEntry().catch(fail));
 $("new-entry").addEventListener("keydown", (ev) => {

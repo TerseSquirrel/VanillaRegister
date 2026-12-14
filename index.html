@@ -23,7 +23,7 @@
     <thead>
       <tr>
         <th class="date">Date</th>
-        <th class="desc">Description</th>
+        <th class="payee">Payee</th>
         <th class="category">Category</th>
         <th class="num">Debit</th>
         <th class="num">Credit</th>
@@ -36,7 +36,7 @@
     <tfoot>
       <tr id="new-entry">
         <td><input type="date" id="in-date" required></td>
-        <td><input type="text" id="in-desc" placeholder="Description" list="desc-list" autocomplete="off" required></td>
+        <td><input type="text" id="in-payee" placeholder="Payee" list="payee-list" autocomplete="off" required></td>
         <td class="category"><input type="text" id="in-category" placeholder="Category" list="category-list" autocomplete="off"></td>
         <td><input type="number" id="in-debit" min="0" step="0.01" placeholder="0.00"></td>
         <td><input type="number" id="in-credit" min="0" step="0.01" placeholder="0.00"></td>
@@ -82,8 +82,8 @@
     <form method="dialog"><button type="submit" autofocus>Close</button></form>
   </dialog>
 
-  <!-- Suggestions for quick entry: descriptions and notes used two or more times, every category used. -->
-  <datalist id="desc-list"></datalist>
+  <!-- Suggestions for quick entry: payees and notes used two or more times, every category used. -->
+  <datalist id="payee-list"></datalist>
   <datalist id="notes-list"></datalist>
   <datalist id="category-list"></datalist>
 

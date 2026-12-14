@@ -83,11 +83,54 @@ async function migrateLegacy() {
   localStorage.removeItem(LEGACY_KEY);
 }
 
+function dateString(d) {
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+}
+
+// Sample entries for a first visit, dated around the current month.
+function sampleEntries() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const day = (month, d) => dateString(new Date(y, month, d));
+  const rows = [
+    [day(m, 1), "Initial balance", 0, 314159, "R"],
+    [day(m, 12), "Utilities", 13806, 0, "F"],
+    [day(m, 15), "Paycheck", 0, 161803, "F"],
+    [day(m + 1, 0), "Paycheck", 0, 161803, "F"], // day 0 of next month = last day of this one
+    [day(m + 1, 1), "Rent", 271828, 0, "F"],
+  ];
+  return rows.map(([date, description, debit, credit, status]) => ({
+    id: newId(),
+    seq: nextSeq(),
+    date,
+    description,
+    debit,
+    credit,
+    status,
+    notes: "",
+  }));
+}
+
+// A database that has never been loaded gets the sample entries once. Clearing the register later does not bring
+// them back, and a database that already holds entries is only marked as seen.
+async function seedFirstVisit() {
+  const seen = await request(db.transaction(SETTINGS).objectStore(SETTINGS).get("seeded"));
+  if (seen) return;
+  if (entries.length === 0) {
+    const samples = sampleEntries();
+    await write((store) => samples.forEach((e) => store.put(e)));
+    entries = samples;
+  }
+  await write((store) => store.put(true, "seeded"), SETTINGS);
+}
+
 async function loadEntries() {
   db = await openDb();
   await migrateLegacy();
   entries = await request(db.transaction(STORE).objectStore(STORE).getAll());
   for (const e of entries) lastSeq = Math.max(lastSeq, e.seq || 0);
+  await seedFirstVisit();
   const fixed = entries.filter((e) => e.status !== normalStatus(e.status));
   if (fixed.length) {
     for (const e of fixed) e.status = normalStatus(e.status);

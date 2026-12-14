@@ -39,7 +39,8 @@ h1 {
 
 .totals dd {
   margin: 0;
-  font-weight: 600;
+  font-size: 1.35rem;
+  font-weight: 800;
 }
 
 .scroll {
@@ -82,8 +83,12 @@ tbody tr:not(.editing):hover {
   white-space: nowrap;
 }
 
+.positive {
+  color: #2e7d32;
+}
+
 .negative {
-  color: #a33a3a;
+  color: #c62828;
 }
 
 .date { width: 8rem; }

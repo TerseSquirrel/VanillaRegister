@@ -144,9 +144,14 @@ function button(label, onClick) {
   return b;
 }
 
+function signClass(cents) {
+  return cents < 0 ? "negative" : cents > 0 ? "positive" : "";
+}
+
 function setAmount(el, cents) {
   el.textContent = formatCents(cents);
   el.classList.toggle("negative", cents < 0);
+  el.classList.toggle("positive", cents > 0);
 }
 
 function render() {
@@ -192,7 +197,7 @@ function render() {
         cell(e.description),
         cell(e.debit ? formatCents(e.debit) : "", "num"),
         cell(e.credit ? formatCents(e.credit) : "", "num"),
-        cell(formatCents(balance), balance < 0 ? "num negative" : "num"),
+        cell(formatCents(balance), "num " + signClass(balance)),
         cell(e.status, "status"),
         cell(e.notes)
       );

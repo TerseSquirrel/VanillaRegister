@@ -1,0 +1,27 @@
+# Vanilla Register
+
+A plain checkbook register in the browser. It's written in plain HTML, CSS and JavaScript, with no framework, no build step and no server.
+
+**Try it:** https://tersesquirrel-dev.github.io/VanillaRegister/
+
+![Vanilla Register on a first visit](docs/screenshot.png)
+
+## What it does
+
+- Keeps a running balance, plus a **Current Balance** (entries up to today) and a **Future Balance** (all entries).
+- Each entry is **F** (future, not yet reconciled) or **R** (reconciled). Past entries still marked F are flagged, and the status bar counts them.
+- Double-click a row to edit it. Right-click a row to duplicate it, delete it or mark it.
+- Click, drag, Shift-click or Ctrl/⌘-click to highlight several rows, then act on them all from the right-click menu.
+- The title is editable (click the pencil), and the browser tab shows it.
+
+## Your data
+
+Everything is stored in your browser (IndexedDB) and never leaves it. A first visit starts with a few sample entries you can edit or delete.
+
+## Run it locally
+
+Open `index.html` in a browser, or serve the folder with any static file server.
+
+## License
+
+MIT

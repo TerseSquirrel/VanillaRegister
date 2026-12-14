@@ -6,6 +6,18 @@ const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
 const DEFAULT_TITLE = "Checking";
 
+// Every entry is Future (F) until it is Reconciled (R); blank is not allowed.
+const STATUSES = [
+  ["F", "Future (F)"],
+  ["R", "Reconciled (R)"],
+];
+const DEFAULT_STATUS = "F";
+
+function normalStatus(s) {
+  if (s === "R" || s === "C") return "R"; // C (cleared) came from the first version
+  return "F";
+}
+
 const $ = (id) => document.getElementById(id);
 
 let db = null;
@@ -75,6 +87,11 @@ async function loadEntries() {
   await migrateLegacy();
   entries = await request(db.transaction(STORE).objectStore(STORE).getAll());
   for (const e of entries) lastSeq = Math.max(lastSeq, e.seq || 0);
+  const fixed = entries.filter((e) => e.status !== normalStatus(e.status));
+  if (fixed.length) {
+    for (const e of fixed) e.status = normalStatus(e.status);
+    await write((store) => fixed.forEach((e) => store.put(e)));
+  }
   sortEntries();
 }
 
@@ -183,7 +200,7 @@ function inputCell(type, value, attrs = {}) {
 function statusCell(value) {
   const td = document.createElement("td");
   const select = document.createElement("select");
-  for (const v of ["", "C", "R"]) select.add(new Option(v, v, false, v === value));
+  for (const [v, label] of STATUSES) select.add(new Option(label, v, false, v === value));
   td.append(select);
   return td;
 }
@@ -275,7 +292,7 @@ function readRow(inputs) {
     description: inputs.desc.value.trim(),
     debit: toCents(inputs.debit.value),
     credit: toCents(inputs.credit.value),
-    status: inputs.status.value,
+    status: normalStatus(inputs.status.value),
     notes: inputs.notes.value.trim(),
   };
 }
@@ -306,7 +323,8 @@ async function addEntry() {
 
   await putEntry({ id: newId(), seq: nextSeq(), ...entry });
 
-  for (const key of ["desc", "debit", "credit", "notes", "status"]) inputs[key].value = "";
+  for (const key of ["desc", "debit", "credit", "notes"]) inputs[key].value = "";
+  inputs.status.value = DEFAULT_STATUS;
   inputs.desc.focus();
   render();
 }

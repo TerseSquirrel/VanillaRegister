@@ -93,7 +93,7 @@ tbody tr:not(.editing):hover {
 }
 
 .date { width: 8rem; }
-.status { width: 4rem; text-align: center; }
+.status { width: 9rem; text-align: center; }
 td.status { text-align: center; }
 
 tfoot td {

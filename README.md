@@ -14,6 +14,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 - Quick entry: Payee and Notes suggest anything used twice or more, in any account, and picking a payee fills in its last amount, notes and category (this account first).
 - Optional columns: the gear (⚙) menu shows or hides Category (suggests every category used) and Notes, both on at first. Payee takes the room a hidden column leaves.
 - Click, drag, Shift-click or Ctrl/⌘-click to highlight several rows, then act on them all from the right-click menu.
+- Transfers: give an entry the category Transfer and another account as its payee (typing an account's name fills in Transfer). The opposite entry appears in that account, and later edits or a delete on either side reach both.
 - Checkpoints: right-click a balanced row and choose Checkpoint here. Any later change on or before it asks first, and the checkpoint lists exactly what changed.
 - Multiple accounts: click the account name for a menu of every account and its balance, plus New account, Rename and Delete account. The browser tab shows the account.
 

@@ -282,6 +282,10 @@ async function deleteAccount() {
   tx.objectStore(ACCOUNTS).delete(gone.id);
   entries.forEach((e) => tx.objectStore(STORE).delete(e.id));
   checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).delete(cp.id));
+  // Transfers to it from other accounts stay as they are, no longer linked to a twin.
+  otherEntries
+    .filter((e) => e.transferAccount === gone.id)
+    .forEach(({ transfer, transferAccount, ...rest }) => tx.objectStore(STORE).put(rest));
   await new Promise((resolve, reject) => {
     tx.oncomplete = resolve;
     tx.onerror = tx.onabort = () => reject(tx.error);
@@ -346,13 +350,83 @@ async function openAccountMenu() {
   menu.style.top = r.bottom + 4 + "px";
 }
 
-async function putEntry(entry) {
-  entry = { ...entry, account: account.id };
-  await write((store) => store.put(entry));
-  const i = entries.findIndex((e) => e.id === entry.id);
-  if (i === -1) entries.push(entry);
-  else entries[i] = entry;
+// ── Transfers ───────────────────────────────────────────────────────────────
+// An entry with the category Transfer names another account as its payee. Saving it writes a twin into that
+// account with the amount on the other side; each records the other in "transfer" (the twin's entry id) and
+// "transferAccount". Edits and deletes on either side reach the twin; the twin keeps its own status.
+
+const TRANSFER = "Transfer";
+
+function isTransferCategory(text) {
+  return (text ?? "").trim().toLowerCase() === TRANSFER.toLowerCase();
+}
+
+// Another account (never the one on screen) whose name matches, ignoring case and surrounding space.
+function otherAccountNamed(name) {
+  const key = (name ?? "").trim().toLowerCase();
+  return accounts.find((a) => a !== account && a.name.trim().toLowerCase() === key) ?? null;
+}
+
+function rememberEntry(e) {
+  const list = e.account === account.id ? entries : otherEntries;
+  const i = list.findIndex((x) => x.id === e.id);
+  if (i === -1) list.push(e);
+  else list[i] = e;
+}
+
+function forgetEntries(ids) {
+  entries = entries.filter((e) => !ids.has(e.id));
+  otherEntries = otherEntries.filter((e) => !ids.has(e.id));
+}
+
+function sortOtherEntries() {
+  otherEntries.sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
+}
+
+// Save an entry of this account, and its transfer twin with it. old: the entry as it was, when editing.
+async function saveEntry(entry, old = null) {
+  const oldTwin = old?.transfer ? otherEntries.find((e) => e.id === old.transfer) ?? null : null;
+  const { transfer, transferAccount, ...plain } = entry;
+  const puts = [];
+  const deletes = new Set();
+  if (isTransferCategory(entry.category)) {
+    const to = otherAccountNamed(entry.payee);
+    const keep = oldTwin && oldTwin.account === to.id;
+    const twinId = keep ? oldTwin.id : newId();
+    const linked = { ...plain, category: TRANSFER, payee: to.name, transfer: twinId, transferAccount: to.id };
+    puts.push(linked, {
+      id: twinId,
+      account: to.id,
+      seq: keep ? oldTwin.seq : nextSeq(),
+      date: linked.date,
+      payee: account.name,
+      debit: linked.credit,
+      credit: linked.debit,
+      status: keep ? oldTwin.status : DEFAULT_STATUS,
+      category: TRANSFER,
+      notes: linked.notes,
+      transfer: linked.id,
+      transferAccount: account.id,
+    });
+    if (oldTwin && !keep) deletes.add(oldTwin.id);
+  } else {
+    puts.push(plain);
+    if (oldTwin) deletes.add(oldTwin.id);
+  }
+  await write((store) => {
+    puts.forEach((e) => store.put(e));
+    deletes.forEach((id) => store.delete(id));
+  });
+  forgetEntries(deletes);
+  puts.forEach(rememberEntry);
   sortEntries();
+  sortOtherEntries();
+}
+
+// The transfer twins of these entries, for a confirm message: "its transfer in Visa".
+function twinNote(list) {
+  const names = [...new Set(list.filter((e) => e.transfer).map((e) => accounts.find((a) => a.id === e.transferAccount)?.name))].filter(Boolean);
+  return names.length ? `\n\nThe matching transfer${list.filter((e) => e.transfer).length === 1 ? "" : "s"} in ${names.join(", ")} will be deleted too.` : "";
 }
 
 
@@ -433,6 +507,9 @@ function readBackup(data) {
       status: normalStatus(e.status),
       category: String(e.category ?? ""),
       notes: String(e.notes ?? ""),
+      ...(typeof e.transfer === "string" && accountIds.has(e.transferAccount)
+        ? { transfer: e.transfer, transferAccount: e.transferAccount }
+        : {}),
     };
   });
   const cps = data.checkpoints ?? [];
@@ -451,7 +528,12 @@ function withNewIds(backup) {
   const entryId = new Map(backup.entries.map((e) => [e.id, newId()]));
   return {
     accounts: backup.accounts.map((a) => ({ ...a, id: accountId.get(a.id) })),
-    entries: backup.entries.map((e) => ({ ...e, id: entryId.get(e.id), account: accountId.get(e.account) })),
+    entries: backup.entries.map((e) => ({
+      ...e,
+      id: entryId.get(e.id),
+      account: accountId.get(e.account),
+      ...(e.transfer ? { transfer: entryId.get(e.transfer), transferAccount: accountId.get(e.transferAccount) } : {}),
+    })),
     checkpoints: backup.checkpoints.map((cp) => ({
       ...cp,
       id: newId(),
@@ -535,8 +617,18 @@ function startTitleEdit() {
     $("account-button").hidden = false;
     if (save && value && value !== editing.name) {
       editing.name = value;
-      await write((store) => store.put(editing), ACCOUNTS);
+      // Transfers in other accounts name this one as their payee.
+      const twins = otherEntries.filter((e) => e.transferAccount === editing.id).map((e) => ({ ...e, payee: value }));
+      const tx = db.transaction([ACCOUNTS, STORE], "readwrite");
+      tx.objectStore(ACCOUNTS).put(editing);
+      twins.forEach((e) => tx.objectStore(STORE).put(e));
+      await new Promise((resolve, reject) => {
+        tx.oncomplete = resolve;
+        tx.onerror = tx.onabort = () => reject(tx.error);
+      });
+      twins.forEach(rememberEntry);
       sortAccounts();
+      render();
     }
     showTitle();
   };
@@ -704,6 +796,18 @@ function refreshSuggestions() {
   fillSuggestions("payee-list", "payee");
   fillSuggestions("notes-list", "notes");
   fillSuggestions("category-list", "category", 1);
+  const others = accounts.filter((a) => a !== account);
+  $("account-list").replaceChildren(...others.map((a) => new Option(a.name)));
+  if (others.length && ![...$("category-list").options].some((o) => isTransferCategory(o.value)))
+    $("category-list").append(new Option(TRANSFER));
+}
+
+// While the category is Transfer, the payee field suggests the other accounts.
+function wireTransferPayee(category, payee) {
+  const sync = () => payee.setAttribute("list", isTransferCategory(category.value) ? "account-list" : "payee-list");
+  category.addEventListener("input", sync);
+  category.addEventListener("change", sync);
+  sync();
 }
 
 // Picking a known payee fills the amount, notes and category from the latest entry with it, only where still empty:
@@ -711,6 +815,10 @@ function refreshSuggestions() {
 function autofillFrom(payee, debit, credit, notes, category, excludeId = null) {
   const key = payee.value.trim().toLowerCase();
   if (!key) return;
+  if (!category.value && otherAccountNamed(key)) {
+    category.value = TRANSFER;
+    category.dispatchEvent(new Event("input")); // the payee field now suggests accounts
+  }
   const match = (e) => e.id !== excludeId && (e.payee ?? "").trim().toLowerCase() === key;
   const last = entries.findLast(match) ?? otherEntries.findLast(match);
   if (!last) return;
@@ -803,6 +911,7 @@ function render() {
       payeeCell.firstChild.setAttribute("list", "payee-list");
       notesCell.firstChild.setAttribute("list", "notes-list");
       payeeCell.firstChild.autocomplete = "off";
+      wireTransferPayee(categoryCell.firstChild, payeeCell.firstChild);
       notesCell.firstChild.autocomplete = "off";
       wireAutofill(payeeCell.firstChild, debitCell.firstChild, creditCell.firstChild, notesCell.firstChild, categoryCell.firstChild, e.id);
       tr.append(
@@ -1346,6 +1455,11 @@ function validate(entry, inputs) {
     inputs.credit.focus();
     return false;
   }
+  if (isTransferCategory(entry.category) && !otherAccountNamed(entry.payee)) {
+    flashStatus(accounts.length > 1 ? "A transfer's payee must be another account" : "A transfer needs another account to go to");
+    inputs.payee.focus();
+    return false;
+  }
   return true;
 }
 
@@ -1365,7 +1479,7 @@ async function addEntry() {
   if (!confirmCheckpoint(checkpointsTouched({ date: entry.date, seq: Infinity }), "This new entry")) return;
 
   const id = newId();
-  await putEntry({ id, seq: nextSeq(), ...entry });
+  await saveEntry({ id, seq: nextSeq(), account: account.id, ...entry });
   selectOnly(id);
   resetNewEntry(false);
   inputs.payee.focus();
@@ -1406,7 +1520,8 @@ async function saveEdit(tr) {
   const moneyChanged = old.date !== updated.date || old.debit !== updated.debit || old.credit !== updated.credit;
   if (moneyChanged && !confirmCheckpoint(checkpointsTouched(old, { date: updated.date, seq: old.seq }), "This change"))
     return;
-  await putEntry({ id: old.id, seq: old.seq, ...updated });
+  if (old.transfer && !isTransferCategory(updated.category) && !confirm(`This is no longer a transfer.${twinNote([old])}`)) return;
+  await saveEntry({ id: old.id, seq: old.seq, account: old.account, ...updated }, old);
   editingId = null;
   render();
 }
@@ -1421,11 +1536,12 @@ async function deleteEntries(list) {
     (touched.length
       ? `\n\n${list.length === 1 ? "It is" : "Some are"} on or before the checkpoint at ` +
         `${touched[0].date}, which will list ${list.length === 1 ? "it" : "them"} as deleted.`
-      : "");
+      : "") +
+    twinNote(list);
   if (!confirm(question)) return;
-  const ids = new Set(list.map((e) => e.id));
+  const ids = new Set(list.flatMap((e) => (e.transfer ? [e.id, e.transfer] : [e.id])));
   await write((store) => ids.forEach((id) => store.delete(id)));
-  entries = entries.filter((e) => !ids.has(e.id));
+  forgetEntries(ids);
   editingId = null;
   render();
 }
@@ -1624,6 +1740,7 @@ setIcon($("reset"), "cancel", "Clear");
 $("reset").addEventListener("click", () => resetNewEntry());
 pairAmounts($("in-debit"), $("in-credit"));
 wireAutofill($("in-payee"), $("in-debit"), $("in-credit"), $("in-notes"), $("in-category"));
+wireTransferPayee($("in-category"), $("in-payee"));
 document.querySelector(".scroll").addEventListener("scroll", closeRowMenu);
 $("add").addEventListener("click", () => addEntry().catch(fail));
 $("new-entry").addEventListener("keydown", (ev) => {

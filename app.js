@@ -282,7 +282,7 @@ function render() {
         cell(e.notes)
       );
       tr.addEventListener("click", () => selectRow(e.id));
-      tr.addEventListener("dblclick", () => startEdit(e.id));
+      tr.addEventListener("dblclick", (ev) => startEdit(e.id, ev.target.closest("td")?.cellIndex));
     }
     tbody.append(tr);
   }
@@ -293,8 +293,12 @@ function render() {
   if (!entries.some((e) => e.id === selectedId)) selectedId = defaultSelection(today);
   showSelection(false);
 
-  const editRow = tbody.querySelector("tr.editing input");
-  if (editRow) editRow.focus();
+  const editing = tbody.querySelector("tr.editing");
+  if (editing) {
+    const field = editing.cells[editFocusCol]?.querySelector("input, select") ?? editing.querySelector("input");
+    field.focus();
+    if (field.type === "text" || field.type === "number") field.select();
+  }
 }
 
 // The last entry dated today or earlier; with none, the first entry.
@@ -370,9 +374,12 @@ async function addEntry() {
   render();
 }
 
-function startEdit(id) {
+// col: the column double-clicked, so its field gets the cursor (Balance has no field: falls back to Date).
+let editFocusCol = 0;
+function startEdit(id, col = 0) {
   editingId = id;
   selectedId = id;
+  editFocusCol = col;
   render();
 }
 
@@ -430,4 +437,8 @@ $("edit-title").addEventListener("click", startTitleEdit);
 
 loadEntries()
   .then(loadTitle)
-  .then(render, fail);
+  .then(() => {
+    render();
+    // Open with the highlighted entry as near the middle of the register as it can go.
+    $("entries").querySelector("tr.selected")?.scrollIntoView({ block: "center" });
+  }, fail);

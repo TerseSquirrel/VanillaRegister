@@ -1,6 +1,16 @@
+html {
+  height: 100%;
+}
+
+/* The page never scrolls: the register fills the window below the header and scrolls on its own. */
 body {
   font-family: system-ui, sans-serif;
-  margin: 1.5rem;
+  margin: 0;
+  padding: 1.5rem;
+  box-sizing: border-box;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
   color: #333;
   background: #f4f3ef;
 }
@@ -45,7 +55,10 @@ h1 {
 }
 
 .scroll {
-  overflow-x: auto;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  max-width: 1100px;
 }
 
 table {
@@ -62,8 +75,24 @@ th, td {
   text-align: left;
 }
 
+/* Header and the new-entry row stay in view while the entries scroll. */
 thead th {
   background: #e4e1da;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+tfoot td {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+}
+
+/* Keep a row clear of the sticky header and footer when the arrows scroll to it. */
+tbody tr {
+  scroll-margin-top: 2.6rem;
+  scroll-margin-bottom: 3rem;
 }
 
 tbody tr:nth-child(even) {
@@ -84,15 +113,15 @@ tbody tr:not(.editing):hover {
 
 /* Dated after today: faded. */
 tbody tr.future td {
-  color: #a5a39c;
+  color: #85837b;
 }
 
 tbody tr.future td.positive {
-  color: #8dba90;
+  color: #649e68;
 }
 
 tbody tr.future td.negative {
-  color: #dc9a9a;
+  color: #cc7676;
 }
 
 /* Highlighted row: one click, or the arrow keys. */

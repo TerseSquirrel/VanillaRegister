@@ -4,7 +4,45 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vanilla Register</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <h1>Vanilla Register</h1>
+
+  <div class="scroll">
+  <table id="register">
+    <thead>
+      <tr>
+        <th class="date">Date</th>
+        <th class="desc">Description</th>
+        <th class="num">Debit</th>
+        <th class="num">Credit</th>
+        <th class="num">Balance</th>
+        <th class="status">Status</th>
+        <th class="notes">Notes</th>
+      </tr>
+    </thead>
+    <tbody id="entries"></tbody>
+    <tfoot>
+      <tr id="new-entry">
+        <td><input type="date" id="in-date" required></td>
+        <td><input type="text" id="in-desc" placeholder="Description" required></td>
+        <td><input type="number" id="in-debit" min="0" step="0.01" placeholder="0.00"></td>
+        <td><input type="number" id="in-credit" min="0" step="0.01" placeholder="0.00"></td>
+        <td class="num"><button type="button" id="add">Add</button></td>
+        <td>
+          <select id="in-status">
+            <option value=""></option>
+            <option value="C">C</option>
+            <option value="R">R</option>
+          </select>
+        </td>
+        <td><input type="text" id="in-notes" placeholder="Notes"></td>
+      </tr>
+    </tfoot>
+  </table>
+  </div>
+
+  <script src="app.js"></script>
 </body>
 </html>

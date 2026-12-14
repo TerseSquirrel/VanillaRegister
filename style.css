@@ -438,3 +438,9 @@ tbody tr.cp-changed td:first-child {
   color: #8a2b20;
   font-weight: 600;
 }
+
+#status-note {
+  margin-left: 1.25rem;
+  color: #2f5d2c;
+  font-weight: 600;
+}

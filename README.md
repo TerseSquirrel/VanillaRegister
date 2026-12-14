@@ -10,7 +10,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 
 - Keeps a running balance, plus a **Current Balance** (entries up to today) and a **Future Balance** (all entries).
 - Each entry is **F** (future, not yet reconciled) or **R** (reconciled). Past entries still marked F are flagged, and the status bar counts them.
-- Double-click a row to edit it. Right-click a row to duplicate it, delete it or mark it.
+- Double-click a row to edit it. Right-click a row to copy it (text or CSV), duplicate, move it within its date (or Alt+↑/↓), delete or mark it.
 - Quick entry: Description and Notes suggest anything used twice or more, and picking a description fills in its last amount and notes.
 - Click, drag, Shift-click or Ctrl/⌘-click to highlight several rows, then act on them all from the right-click menu.
 - Checkpoints: right-click a balanced row and choose Checkpoint here. Any later change on or before it asks first, and the checkpoint lists exactly what changed.

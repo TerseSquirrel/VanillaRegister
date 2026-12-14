@@ -462,6 +462,114 @@ function render() {
   }
 }
 
+// ── Copy to clipboard ───────────────────────────────────────────────────────
+
+const COPY_HEADERS = ["Date", "Description", "Debit", "Credit", "Balance", "Status", "Notes"];
+
+// The rows, in register order, with the running balance each one shows.
+function copyRows(list) {
+  const ids = new Set(list.map((e) => e.id));
+  const rows = [];
+  let balance = 0;
+  for (const e of entries) {
+    balance += e.credit - e.debit;
+    if (ids.has(e.id)) rows.push({ ...e, balance });
+  }
+  return rows;
+}
+
+// Text: aligned columns to read or paste into a note. CSV: a header row and plain numbers, for a spreadsheet.
+function formatCopy(rows, format, header) {
+  if (format === "csv") {
+    const plain = (cents) => (cents / 100).toFixed(2);
+    const field = (v) => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
+    const lines = rows.map((r) =>
+      [r.date, r.description, r.debit ? plain(r.debit) : "", r.credit ? plain(r.credit) : "", plain(r.balance), r.status, r.notes ?? ""]
+        .map((v) => field(String(v)))
+        .join(",")
+    );
+    return [...(header ? [COPY_HEADERS.join(",")] : []), ...lines].join("\r\n") + "\r\n";
+  }
+  const table = [
+    ...(header ? [COPY_HEADERS] : []),
+    ...rows.map((r) => [
+      r.date,
+      r.description,
+      r.debit ? formatCents(r.debit) : "",
+      r.credit ? formatCents(r.credit) : "",
+      formatCents(r.balance),
+      r.status,
+      r.notes ?? "",
+    ]),
+  ];
+  const right = new Set([2, 3, 4]); // amounts line up on the right
+  const widths = COPY_HEADERS.map((_, c) => Math.max(...table.map((row) => row[c].length)));
+  return (
+    table
+      .map((row) =>
+        row
+          .map((v, c) => (right.has(c) ? v.padStart(widths[c]) : v.padEnd(widths[c])))
+          .join("  ")
+          .trimEnd()
+      )
+      .join("\n") + "\n"
+  );
+}
+
+async function copyEntries(list, format, header = false) {
+  const rows = copyRows(list);
+  const text = formatCopy(rows, format, header);
+  if (navigator.clipboard && window.isSecureContext) {
+    await navigator.clipboard.writeText(text);
+  } else {
+    // Plain http on a LAN address has no Clipboard API; the old copy command still works there.
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.append(area);
+    area.select();
+    document.execCommand("copy");
+    area.remove();
+  }
+  flashStatus(`Copied ${rows.length} row${rows.length === 1 ? "" : "s"} as ${format === "csv" ? "CSV" : "text"}${header ? " with header" : ""}`);
+}
+
+let flashTimer = null;
+function flashStatus(message) {
+  const note = $("status-note");
+  note.textContent = message;
+  note.hidden = false;
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => (note.hidden = true), 2000);
+}
+
+// ── Reorder within a date ───────────────────────────────────────────────────
+
+// The entry next to this one (step -1 above, +1 below) when it shares the date; otherwise null.
+function sameDateNeighbor(entry, step) {
+  const i = entries.indexOf(entry);
+  const n = entries[i + step];
+  return n && n.date === entry.date ? n : null;
+}
+
+// Swap places with the neighbour on the same date by swapping their seq.
+async function moveEntry(entry, step) {
+  const other = sameDateNeighbor(entry, step);
+  if (!other) return;
+  const crossing = checkpoints.filter((cp) => covers(cp, entry) !== covers(cp, other));
+  if (crossing.length && !confirmCheckpoint(crossing, "This move")) return;
+  const a = { ...entry, seq: other.seq };
+  const b = { ...other, seq: entry.seq };
+  await write((store) => {
+    store.put(a);
+    store.put(b);
+  });
+  entries = entries.map((e) => (e.id === a.id ? a : e.id === b.id ? b : e));
+  sortEntries();
+  render();
+}
+
 // ── Checkpoints ─────────────────────────────────────────────────────────────
 // A checkpoint records the register as it stood, up to and including one row: that row's place in register
 // order (date, then order added), the balance there, and the date and amounts of every row it covers. Anything
@@ -860,22 +968,38 @@ function openRowMenu(list, x, y) {
     return li;
   };
 
-  const markAs = document.createElement("li");
-  markAs.className = "item has-sub";
-  markAs.textContent = "Mark as";
-  markAs.setAttribute("role", "menuitem");
-  markAs.setAttribute("aria-haspopup", "true");
-  const sub = document.createElement("ul");
-  sub.className = "submenu";
-  sub.setAttribute("role", "menu");
-  sub.append(
+  // A menu item that opens a flyout of further items.
+  const flyout = (label, items) => {
+    const li = document.createElement("li");
+    li.className = "item has-sub";
+    li.textContent = label;
+    li.setAttribute("role", "menuitem");
+    li.setAttribute("aria-haspopup", "true");
+    const sub = document.createElement("ul");
+    sub.className = "submenu";
+    sub.setAttribute("role", "menu");
+    sub.append(...items);
+    li.append(sub);
+    return li;
+  };
+
+  const markAs = flyout("Mark as", [
     item("Reconciled", () => setStatus(list, "R").catch(fail), all("R") ? "current" : ""),
-    item("Follow Up", () => setStatus(list, "F").catch(fail), all("F") ? "current" : "")
-  );
-  markAs.append(sub);
+    item("Follow Up", () => setStatus(list, "F").catch(fail), all("F") ? "current" : ""),
+  ]);
+
+  const copy = flyout(many ? `Copy ${list.length} rows as` : "Copy as", [
+    item("Text", () => copyEntries(list, "text").catch(fail)),
+    item("Text (w/Header)", () => copyEntries(list, "text", true).catch(fail)),
+    item("CSV", () => copyEntries(list, "csv").catch(fail)),
+    item("CSV (w/Header)", () => copyEntries(list, "csv", true).catch(fail)),
+  ]);
 
   menu.replaceChildren(
+    copy,
     item("Duplicate", () => duplicateEntry(list[0]), many ? "disabled" : ""),
+    item("Move up", () => moveEntry(list[0], -1).catch(fail), many || !sameDateNeighbor(list[0], -1) ? "disabled" : ""),
+    item("Move down", () => moveEntry(list[0], 1).catch(fail), many || !sameDateNeighbor(list[0], 1) ? "disabled" : ""),
     divider(),
     item(many ? `Delete ${list.length} transactions` : "Delete", () => deleteEntries(list).catch(fail), "danger"),
     divider(),
@@ -911,7 +1035,10 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (editingId || ev.target.closest("input, select, textarea, button")) return;
-  if (ev.key === "ArrowDown") moveSelection(1, ev.shiftKey);
+  const sel = entries.find((e) => e.id === selectedId);
+  if (ev.altKey && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
+    if (sel && selectedIds.size === 1) moveEntry(sel, ev.key === "ArrowUp" ? -1 : 1).catch(fail);
+  } else if (ev.key === "ArrowDown") moveSelection(1, ev.shiftKey);
   else if (ev.key === "ArrowUp") moveSelection(-1, ev.shiftKey);
   else if (ev.key === "Enter" && selectedId) startEdit(selectedId);
   else return;

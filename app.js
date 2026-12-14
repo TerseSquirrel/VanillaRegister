@@ -586,20 +586,69 @@ async function moveEntry(entry, step) {
 // order (date, then order added), the balance there, and the date and amounts of every row it covers. Anything
 // that later changes those rows is listed under the checkpoint, so a stray back-dated entry is easy to find.
 
-let checkpoints = []; // [{ id, date, seq, balance, snapshot: { [entryId]: { date, description, debit, credit } }, created }]
+// Each checkpoint snapshots only its own span: the entries after the previous checkpoint, up to and
+// including itself. Every entry is stored once, so storage grows with entries, not entries × checkpoints.
+// The balance a checkpoint vouches for is the sum of its span and every span before it.
+let checkpoints = []; // sorted: [{ id, date, seq, span: true, snapshot: { [entryId]: { date, seq, description, debit, credit } }, created }]
 
 function covers(cp, e) {
   return e.date < cp.date || (e.date === cp.date && e.seq <= cp.seq);
 }
 
+// A snapshot record as it stood; records from before seq was kept count as covered on their date.
+function coversRecord(cp, rec) {
+  return rec.date < cp.date || (rec.date === cp.date && (rec.seq ?? -Infinity) <= cp.seq);
+}
+
+function previousCheckpoint(cp) {
+  const before = checkpoints.filter((x) => x !== cp && covers(cp, x) && !(x.date === cp.date && x.seq === cp.seq));
+  return before[before.length - 1] ?? null;
+}
+
+function inSpan(cp, e, prev = previousCheckpoint(cp)) {
+  return covers(cp, e) && !(prev && covers(prev, e));
+}
+
 function snapshotOf(list) {
   const snap = {};
-  for (const e of list) snap[e.id] = { date: e.date, description: e.description, debit: e.debit, credit: e.credit };
+  for (const e of list) snap[e.id] = { date: e.date, seq: e.seq, description: e.description, debit: e.debit, credit: e.credit };
   return snap;
+}
+
+function snapshotSum(snap) {
+  return Object.values(snap).reduce((s, x) => s + x.credit - x.debit, 0);
+}
+
+// The running balance the register had at this checkpoint when its spans were last accepted.
+function acceptedBalance(cp) {
+  return checkpoints.filter((x) => covers(cp, x)).reduce((s, x) => s + snapshotSum(x.snapshot), 0);
+}
+
+// Checkpoints saved before spans held the whole history: keep only each one's own span.
+async function trimToSpans() {
+  if (checkpoints.every((cp) => cp.span)) return;
+  const trimmed = checkpoints.map((cp, i) => {
+    const prev = checkpoints[i - 1];
+    const snapshot = {};
+    for (const [id, rec] of Object.entries(cp.snapshot)) {
+      const now = entries.find((e) => e.id === id);
+      const full = { ...rec, seq: rec.seq ?? (now && now.date === rec.date ? now.seq : undefined) };
+      const earlier = prev && (full.seq === undefined ? id in prev.snapshot || rec.date < prev.date : coversRecord(prev, full));
+      if (!earlier) snapshot[id] = full;
+    }
+    const { balance, ...rest } = cp;
+    return { ...rest, span: true, snapshot };
+  });
+  await write((store) => trimmed.forEach((cp) => store.put(cp)), CHECKPOINTS);
+  checkpoints = trimmed;
 }
 
 function sumOf(list) {
   return list.reduce((s, e) => s + e.credit - e.debit, 0);
+}
+
+function dollars(cents) {
+  return (cents < 0 ? "-$" : "$") + formatCents(Math.abs(cents));
 }
 
 function signedDollars(cents) {
@@ -623,25 +672,44 @@ async function loadSettings() {
   if (typeof title === "string" && title) pageTitle = title;
   checkpoints = cps;
   sortCheckpoints();
+  await trimToSpans();
   showTitle();
 }
 
 async function addCheckpoint(entry) {
-  const list = entries.filter((e) => e.date < entry.date || (e.date === entry.date && e.seq <= entry.seq));
-  const replaced = checkpoints.filter((cp) => cp.date === entry.date && cp.seq === entry.seq);
-  const cp = {
-    id: newId(),
-    date: entry.date,
-    seq: entry.seq,
-    balance: sumOf(list),
-    snapshot: snapshotOf(list),
-    created: Date.now(),
-  };
+  const at = { date: entry.date, seq: entry.seq };
+  const replaced = checkpoints.filter((cp) => cp.date === at.date && cp.seq === at.seq);
+  const others = checkpoints.filter((x) => !replaced.includes(x));
+  const prev = others.filter((x) => covers(at, x)).pop() ?? null;
+  const next = others.find((x) => !covers(at, x)) ?? null;
+  const list = entries.filter((e) => covers(at, e) && !(prev && covers(prev, e)));
+  const cp = { id: newId(), date: at.date, seq: at.seq, span: true, snapshot: snapshotOf(list), created: Date.now() };
+
+  // A checkpoint set inside the next one's span takes over the front of that span, accepting it as it stands now.
+  let nextUpdated = null;
+  if (next) {
+    const listIds = new Set(list.map((e) => e.id));
+    const taken = {};
+    const kept = {};
+    for (const [id, rec] of Object.entries(next.snapshot)) {
+      const now = entries.find((e) => e.id === id);
+      (now ? listIds.has(id) : coversRecord(at, rec)) ? (taken[id] = rec) : (kept[id] = rec);
+    }
+    const accepted =
+      list.filter((e) => !taken[e.id] || taken[e.id].date !== e.date || taken[e.id].debit !== e.debit || taken[e.id].credit !== e.credit).length +
+      Object.keys(taken).filter((id) => !listIds.has(id)).length;
+    if (accepted && !confirm(
+      `A checkpoint here accepts ${accepted} change${accepted === 1 ? "" : "s"} now listed under the checkpoint at ${next.date}. Go ahead?`
+    )) return;
+    nextUpdated = { ...next, snapshot: kept };
+  }
+
   await write((store) => {
     replaced.forEach((old) => store.delete(old.id));
     store.put(cp);
+    if (nextUpdated) store.put(nextUpdated);
   }, CHECKPOINTS);
-  checkpoints = checkpoints.filter((x) => !replaced.includes(x));
+  checkpoints = others.map((x) => (x === next ? nextUpdated : x));
   checkpoints.push(cp);
   sortCheckpoints();
   render();
@@ -649,22 +717,31 @@ async function addCheckpoint(entry) {
 
 // Accept the register as it now stands up to this checkpoint.
 async function acceptCheckpoint(cp) {
-  const list = entries.filter((e) => covers(cp, e));
-  Object.assign(cp, { balance: sumOf(list), snapshot: snapshotOf(list), created: Date.now() });
+  const prev = previousCheckpoint(cp);
+  const list = entries.filter((e) => inSpan(cp, e, prev));
+  Object.assign(cp, { snapshot: snapshotOf(list), created: Date.now() });
   await write((store) => store.put(cp), CHECKPOINTS);
   render();
 }
 
 async function removeCheckpoint(cp) {
   if (!confirm(`Remove the checkpoint at ${cp.date}?`)) return;
-  await write((store) => store.delete(cp.id), CHECKPOINTS);
-  checkpoints = checkpoints.filter((x) => x.id !== cp.id);
+  // Its span joins the next checkpoint's, so nothing that checkpoint vouched for is lost.
+  const next = checkpoints[checkpoints.indexOf(cp) + 1];
+  const merged = next && { ...next, snapshot: { ...cp.snapshot, ...next.snapshot } };
+  await write((store) => {
+    store.delete(cp.id);
+    if (merged) store.put(merged);
+  }, CHECKPOINTS);
+  checkpoints = checkpoints.filter((x) => x.id !== cp.id).map((x) => (x === next ? merged : x));
   render();
 }
 
-// What changed under a checkpoint since it was set: rows added, changed (date or amount), moved out, or deleted.
+// What changed in a checkpoint's span since it was accepted: rows added, changed (date or amount), moved out,
+// or deleted. Changes in earlier spans show there, and here only as the total being off.
 function checkpointReport(cp) {
-  const inside = entries.filter((e) => covers(cp, e));
+  const prev = previousCheckpoint(cp);
+  const inside = entries.filter((e) => inSpan(cp, e, prev));
   const changes = [];
   const changedIds = [];
   for (const e of inside) {
@@ -690,13 +767,15 @@ function checkpointReport(cp) {
         : `Deleted: ${was.date} ${was.description} ${amountText(was)}`
     );
   }
-  const lastIndex = inside.length ? entries.indexOf(inside[inside.length - 1]) : -1;
-  return { cp, changes, changedIds, off: sumOf(inside) - cp.balance, lastIndex };
+  const covered = entries.filter((e) => covers(cp, e));
+  const lastIndex = covered.length ? entries.indexOf(covered[covered.length - 1]) : -1;
+  const balance = acceptedBalance(cp);
+  return { cp, changes, changedIds, balance, off: sumOf(covered) - balance, lastIndex };
 }
 
 function checkpointRow(r) {
   const tr = document.createElement("tr");
-  tr.className = "checkpoint" + (r.changes.length ? " drift" : "");
+  tr.className = "checkpoint" + (r.changes.length || r.off ? " drift" : "");
   const td = document.createElement("td");
   td.colSpan = 7;
   const line = document.createElement("div");
@@ -704,10 +783,12 @@ function checkpointRow(r) {
   const label = document.createElement("span");
   label.className = "cp-label";
   label.textContent = r.changes.length
-    ? `⚠ Checkpoint ${r.cp.date}: was $${formatCents(r.cp.balance)}` +
+    ? `⚠ Checkpoint ${r.cp.date}: was ${dollars(r.balance)}` +
       (r.off ? `, now off by ${signedDollars(r.off)}` : ", same total") +
       ` · ${r.changes.length} change${r.changes.length === 1 ? "" : "s"}`
-    : `✓ Checkpoint ${r.cp.date} · $${formatCents(r.cp.balance)}`;
+    : r.off
+    ? `⚠ Checkpoint ${r.cp.date}: was ${dollars(r.balance)}, now off by ${signedDollars(r.off)} from an earlier checkpoint's changes`
+    : `✓ Checkpoint ${r.cp.date} · ${dollars(r.balance)}`;
   const actions = document.createElement("span");
   actions.className = "cp-actions";
   if (r.changes.length) {
@@ -738,9 +819,9 @@ function checkpointsTouched(...versions) {
 
 function confirmCheckpoint(touched, what) {
   if (!touched.length) return true;
-  const cp = touched[touched.length - 1];
+  const cp = touched[0];
   return confirm(
-    `${what} is on or before the checkpoint at ${cp.date} ($${formatCents(cp.balance)}). ` +
+    `${what} is on or before the checkpoint at ${cp.date} (${dollars(acceptedBalance(cp))}). ` +
       "The checkpoint will list it as a change. Go ahead?"
   );
 }
@@ -923,7 +1004,7 @@ async function deleteEntries(list) {
       : `Delete these ${list.length} transactions?`) +
     (touched.length
       ? `\n\n${list.length === 1 ? "It is" : "Some are"} on or before the checkpoint at ` +
-        `${touched[touched.length - 1].date}, which will list ${list.length === 1 ? "it" : "them"} as deleted.`
+        `${touched[0].date}, which will list ${list.length === 1 ? "it" : "them"} as deleted.`
       : "");
   if (!confirm(question)) return;
   const ids = new Set(list.map((e) => e.id));

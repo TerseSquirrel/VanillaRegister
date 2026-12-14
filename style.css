@@ -286,6 +286,10 @@ tbody tr.due.selected td:first-child {
 .date { width: 8rem; }
 .status { width: 4rem; text-align: center; }
 td.status { text-align: center; }
+.category { width: 9rem; }
+
+/* Settings → Show Categories; hidden cells keep their place, so column numbers never shift. */
+.hide-categories .category { display: none; }
 
 tfoot td {
   background: #f0eee9;

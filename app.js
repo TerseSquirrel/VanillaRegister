@@ -147,10 +147,6 @@ async function putEntry(entry) {
   sortEntries();
 }
 
-async function removeEntry(id) {
-  await write((store) => store.delete(id));
-  entries = entries.filter((e) => e.id !== id);
-}
 
 // ── Page title ──────────────────────────────────────────────────────────────
 
@@ -352,11 +348,12 @@ function render() {
         cell(e.status, "status"),
         cell(e.notes)
       );
-      tr.addEventListener("click", () => selectRow(e.id));
+      tr.addEventListener("click", (ev) => selectRow(e.id, ev));
       tr.addEventListener("contextmenu", (ev) => {
         ev.preventDefault();
-        selectRow(e.id);
-        openRowMenu(e, ev.clientX, ev.clientY);
+        // Right-click inside the highlight keeps it; anywhere else highlights just this row.
+        if (!selectedIds.has(e.id)) selectRow(e.id);
+        openRowMenu(selectedEntries(), ev.clientX, ev.clientY);
       });
       tr.addEventListener("dblclick", (ev) => startEdit(e.id, ev.target.closest("td")?.cellIndex));
     }
@@ -373,7 +370,9 @@ function render() {
     : "All past transactions reconciled";
   bar.classList.toggle("has-due", due > 0);
 
-  if (!entries.some((e) => e.id === selectedId)) selectedId = defaultSelection(today);
+  for (const id of selectedIds) if (!entries.some((e) => e.id === id)) selectedIds.delete(id);
+  if (!entries.some((e) => e.id === selectedId)) selectedId = null;
+  if (!selectedId || !selectedIds.size) selectOnly(selectedId ?? defaultSelection(today));
   showSelection(false);
 
   const editing = tbody.querySelector("tr.editing");
@@ -391,25 +390,59 @@ function defaultSelection(today) {
   return pick ?? entries[0]?.id ?? null;
 }
 
+// Highlighted rows. selectedId is the cursor (arrows move it, Enter edits it); anchorId is where a Shift range starts.
+let selectedIds = new Set();
+let anchorId = null;
+
+function selectOnly(id) {
+  selectedId = id;
+  anchorId = id;
+  selectedIds = new Set(id ? [id] : []);
+}
+
+function selectRange(toId) {
+  const a = entries.findIndex((e) => e.id === anchorId);
+  const b = entries.findIndex((e) => e.id === toId);
+  if (a === -1 || b === -1) return selectOnly(toId);
+  const [lo, hi] = a < b ? [a, b] : [b, a];
+  selectedIds = new Set(entries.slice(lo, hi + 1).map((e) => e.id));
+  selectedId = toId;
+}
+
 function showSelection(scroll) {
   for (const tr of $("entries").rows) {
-    const on = tr.dataset.id === selectedId;
-    tr.classList.toggle("selected", on);
-    if (on && scroll) tr.scrollIntoView({ block: "nearest" });
+    tr.classList.toggle("selected", selectedIds.has(tr.dataset.id));
+    if (scroll && tr.dataset.id === selectedId) tr.scrollIntoView({ block: "nearest" });
   }
 }
 
-function selectRow(id) {
-  selectedId = id;
+// Click: just this row. Ctrl/Cmd-click: add or remove it. Shift-click: every row from the anchor to it.
+function selectRow(id, ev = {}) {
+  if (ev.shiftKey && anchorId) {
+    selectRange(id);
+  } else if (ev.ctrlKey || ev.metaKey) {
+    if (selectedIds.has(id) && selectedIds.size > 1) selectedIds.delete(id);
+    else selectedIds.add(id);
+    selectedId = id;
+    anchorId = id;
+  } else {
+    selectOnly(id);
+  }
   showSelection(false);
 }
 
-function moveSelection(step) {
+// Arrows move the highlight; Shift+arrows extend it from the anchor.
+function moveSelection(step, extend = false) {
   const i = entries.findIndex((e) => e.id === selectedId);
   const next = entries[Math.min(entries.length - 1, Math.max(0, i + step))];
   if (!next) return;
-  selectedId = next.id;
+  if (extend) selectRange(next.id);
+  else selectOnly(next.id);
   showSelection(true);
+}
+
+function selectedEntries() {
+  return entries.filter((e) => selectedIds.has(e.id));
 }
 
 function readRow(inputs) {
@@ -453,19 +486,24 @@ async function addEntry() {
 
   const id = newId();
   await putEntry({ id, seq: nextSeq(), ...entry });
-  selectedId = id;
-
-  for (const key of ["desc", "debit", "credit", "notes"]) inputs[key].value = "";
-  inputs.status.value = DEFAULT_STATUS;
+  selectOnly(id);
+  resetNewEntry(false);
   inputs.desc.focus();
   render();
+}
+
+// Empty the new-entry row; the date goes back to today only when asked (Add keeps it for the next entry).
+function resetNewEntry(resetDate = true) {
+  if (resetDate) $("in-date").value = todayString();
+  for (const id of ["in-desc", "in-debit", "in-credit", "in-notes"]) $(id).value = "";
+  $("in-status").value = DEFAULT_STATUS;
 }
 
 // col: the column double-clicked, so its field gets the cursor (Balance has no field: falls back to Date).
 let editFocusCol = 0;
 function startEdit(id, col = 0) {
   editingId = id;
-  selectedId = id;
+  selectOnly(id);
   editFocusCol = col;
   render();
 }
@@ -489,15 +527,28 @@ async function saveEdit(tr) {
   render();
 }
 
-async function deleteEntry(entry) {
-  if (!confirm(`Delete "${entry.description}" on ${entry.date}?`)) return;
-  await removeEntry(entry.id);
+async function deleteEntries(list) {
+  if (!list.length) return;
+  const question =
+    list.length === 1
+      ? `Delete "${list[0].description}" on ${list[0].date}?`
+      : `Delete these ${list.length} transactions?`;
+  if (!confirm(question)) return;
+  const ids = new Set(list.map((e) => e.id));
+  await write((store) => ids.forEach((id) => store.delete(id)));
+  entries = entries.filter((e) => !ids.has(e.id));
   editingId = null;
   render();
 }
 
-async function setStatus(entry, status) {
-  await putEntry({ ...entry, status });
+function deleteEntry(entry) {
+  return deleteEntries([entry]);
+}
+
+async function setStatus(list, status) {
+  const changed = list.filter((e) => e.status !== status).map((e) => ({ ...e, status }));
+  await write((store) => changed.forEach((e) => store.put(e)));
+  for (const e of changed) entries[entries.findIndex((x) => x.id === e.id)] = e;
   render();
 }
 
@@ -519,20 +570,25 @@ function closeRowMenu() {
   $("row-menu").hidden = true;
 }
 
-function openRowMenu(entry, x, y) {
+// list: the highlighted entries the menu acts on. Duplicate works on one row only and is greyed out for several.
+function openRowMenu(list, x, y) {
   const menu = $("row-menu");
   const item = (label, action, extra = "") => {
     const li = document.createElement("li");
     li.className = "item " + extra;
     li.textContent = label;
     li.setAttribute("role", "menuitem");
+    if (extra.includes("disabled")) li.setAttribute("aria-disabled", "true");
     li.addEventListener("click", (ev) => {
       ev.stopPropagation();
+      if (extra.includes("disabled")) return;
       closeRowMenu();
       action();
     });
     return li;
   };
+  const all = (status) => list.every((e) => e.status === status);
+  const many = list.length > 1;
   const divider = () => {
     const li = document.createElement("li");
     li.className = "divider";
@@ -549,15 +605,15 @@ function openRowMenu(entry, x, y) {
   sub.className = "submenu";
   sub.setAttribute("role", "menu");
   sub.append(
-    item("Reconciled", () => setStatus(entry, "R").catch(fail), entry.status === "R" ? "current" : ""),
-    item("Follow Up", () => setStatus(entry, "F").catch(fail), entry.status === "F" ? "current" : "")
+    item("Reconciled", () => setStatus(list, "R").catch(fail), all("R") ? "current" : ""),
+    item("Follow Up", () => setStatus(list, "F").catch(fail), all("F") ? "current" : "")
   );
   markAs.append(sub);
 
   menu.replaceChildren(
-    item("Duplicate", () => duplicateEntry(entry)),
+    item("Duplicate", () => duplicateEntry(list[0]), many ? "disabled" : ""),
     divider(),
-    item("Delete", () => deleteEntry(entry).catch(fail), "danger"),
+    item(many ? `Delete ${list.length} transactions` : "Delete", () => deleteEntries(list).catch(fail), "danger"),
     divider(),
     markAs
   );
@@ -590,14 +646,16 @@ document.addEventListener("keydown", (ev) => {
     return;
   }
   if (editingId || ev.target.closest("input, select, textarea, button")) return;
-  if (ev.key === "ArrowDown") moveSelection(1);
-  else if (ev.key === "ArrowUp") moveSelection(-1);
+  if (ev.key === "ArrowDown") moveSelection(1, ev.shiftKey);
+  else if (ev.key === "ArrowUp") moveSelection(-1, ev.shiftKey);
   else if (ev.key === "Enter" && selectedId) startEdit(selectedId);
   else return;
   ev.preventDefault();
 });
 
 setIcon($("add"), "add", "Add");
+setIcon($("reset"), "cancel", "Clear");
+$("reset").addEventListener("click", () => resetNewEntry());
 pairAmounts($("in-debit"), $("in-credit"));
 document.querySelector(".scroll").addEventListener("scroll", closeRowMenu);
 $("add").addEventListener("click", () => addEntry().catch(fail));

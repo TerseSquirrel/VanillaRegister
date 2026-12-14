@@ -76,17 +76,20 @@ th, td {
 }
 
 /* Header and the new-entry row stay in view while the entries scroll. */
+/* Header and the new-entry row stay in view while the entries scroll, each set off by a heavier rule. */
 thead th {
   background: #e4e1da;
   position: sticky;
   top: 0;
   z-index: 1;
+  box-shadow: inset 0 -2px 0 #b9b4a8;
 }
 
 tfoot td {
   position: sticky;
   bottom: 0;
   z-index: 1;
+  box-shadow: inset 0 2px 0 #b9b4a8;
 }
 
 /* Keep a row clear of the sticky header and footer when the arrows scroll to it. */
@@ -135,17 +138,17 @@ tbody tr.selected td:first-child {
 
 /* Dated today or earlier but still F: not yet reconciled, so it stands out. */
 tbody tr.due td.status {
-  background: #f2c14e;
-  color: #4a3500;
+  background: #f6dc95;
+  color: #5c4500;
   font-weight: 700;
 }
 
 tbody tr.due td:first-child {
-  box-shadow: inset 4px 0 0 #e0a100;
+  box-shadow: inset 4px 0 0 #e3b54a;
 }
 
 tbody tr.due.selected td:first-child {
-  box-shadow: inset 4px 0 0 #e0a100, inset 7px 0 0 #4a78b0;
+  box-shadow: inset 4px 0 0 #e3b54a, inset 7px 0 0 #4a78b0;
 }
 
 .num {
@@ -278,8 +281,8 @@ td.actions button + button {
   height: 0.7em;
   margin-right: 0.45em;
   border-radius: 2px;
-  background: #f2c14e;
-  border: 1px solid #e0a100;
+  background: #f6dc95;
+  border: 1px solid #e3b54a;
 }
 
 /* ── Right-click menu ─────────────────────────────────────────────────────── */
@@ -350,4 +353,16 @@ td.actions button + button {
 
 .has-sub:hover > .submenu {
   display: block;
+}
+
+.menu .item.disabled {
+  color: #aaa6a0;
+}
+
+.menu .item.disabled:hover {
+  background: none;
+}
+
+td.actions .icon-btn + .icon-btn {
+  margin-left: 0.25rem;
 }

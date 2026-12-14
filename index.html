@@ -59,8 +59,12 @@
 
   <ul id="row-menu" class="menu" role="menu" hidden></ul>
   <ul id="settings-menu" class="menu" role="menu" hidden>
+    <li class="item" role="menuitem" id="menu-import">Import…</li>
+    <li class="item" role="menuitem" id="menu-export">Export</li>
+    <li class="divider" role="separator"></li>
     <li class="item" role="menuitem" id="menu-about">About</li>
   </ul>
+  <input type="file" id="import-file" accept=".json,application/json" hidden>
 
   <dialog id="about" aria-labelledby="about-name">
     <h2 id="about-name">Terse Squirrel - Vanilla Register</h2>

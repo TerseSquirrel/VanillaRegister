@@ -160,6 +160,114 @@ async function putEntry(entry) {
 }
 
 
+// ── Import and export ───────────────────────────────────────────────────────
+
+// A backup is one JSON file holding everything the register keeps: title, entries and checkpoints.
+const BACKUP_FORMAT = 1;
+
+function exportRegister() {
+  const backup = {
+    app: APP_NAME,
+    format: BACKUP_FORMAT,
+    version: APP_VERSION,
+    exported: new Date().toISOString(),
+    title: pageTitle,
+    entries,
+    checkpoints,
+  };
+  const slug = pageTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "register";
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
+  link.download = `vanilla-register-${slug}-${todayString()}.json`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  flashStatus(`Exported ${entries.length} transaction${entries.length === 1 ? "" : "s"}`);
+}
+
+// Check a parsed backup and return it cleaned up, or throw an Error that says what is wrong.
+function readBackup(data) {
+  const bad = (why) => {
+    throw new Error(why);
+  };
+  if (!data || typeof data !== "object" || data.app !== APP_NAME) bad("This is not a Vanilla Register backup.");
+  if (data.format !== BACKUP_FORMAT) bad(`This backup is format ${data.format}; this version reads format ${BACKUP_FORMAT}.`);
+  if (!Array.isArray(data.entries)) bad("The backup has no list of transactions.");
+  const isDate = (s) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
+  const isCents = (n) => Number.isInteger(n) && n >= 0;
+  const ids = new Set();
+  const list = data.entries.map((e, i) => {
+    const where = `Transaction ${i + 1}`;
+    if (!e || typeof e.id !== "string" || !e.id) bad(`${where} has no id.`);
+    if (ids.has(e.id)) bad(`${where} repeats the id ${e.id}.`);
+    ids.add(e.id);
+    if (!isDate(e.date)) bad(`${where} has no valid date.`);
+    if (!Number.isFinite(e.seq)) bad(`${where} has no order number (seq).`);
+    if (!isCents(e.debit) || !isCents(e.credit)) bad(`${where} has an amount that is not whole cents.`);
+    return {
+      id: e.id,
+      seq: e.seq,
+      date: e.date,
+      description: String(e.description ?? ""),
+      debit: e.debit,
+      credit: e.credit,
+      status: normalStatus(e.status),
+      notes: String(e.notes ?? ""),
+    };
+  });
+  const cps = data.checkpoints ?? [];
+  if (!Array.isArray(cps)) bad("The backup's checkpoints are not a list.");
+  const checkpointList = cps.map((cp, i) => {
+    if (!cp || typeof cp.id !== "string" || !isDate(cp.date) || !Number.isFinite(cp.seq) || typeof cp.snapshot !== "object" || !cp.snapshot)
+      bad(`Checkpoint ${i + 1} is not complete.`);
+    return cp;
+  });
+  const title = typeof data.title === "string" && data.title.trim() ? data.title.trim() : DEFAULT_TITLE;
+  return { title, entries: list, checkpoints: checkpointList, exported: data.exported };
+}
+
+// Replace everything in the register with a backup, in one transaction: it all lands or none of it does.
+async function importRegister(file) {
+  let backup;
+  try {
+    backup = readBackup(JSON.parse(await file.text()));
+  } catch (err) {
+    alert(`Could not import ${file.name}: ${err instanceof SyntaxError ? "it is not valid JSON." : err.message}`);
+    return;
+  }
+  const when = backup.exported ? ` from ${String(backup.exported).slice(0, 10)}` : "";
+  const ok = confirm(
+    `Replace this register with the backup "${backup.title}"${when}?\n\n` +
+      `It has ${backup.entries.length} transaction${backup.entries.length === 1 ? "" : "s"} and ${backup.checkpoints.length} checkpoint${backup.checkpoints.length === 1 ? "" : "s"}. ` +
+      `The ${entries.length} transactions here now will be removed. Export first if you want to keep them.`
+  );
+  if (!ok) return;
+  const tx = db.transaction([STORE, CHECKPOINTS, SETTINGS], "readwrite");
+  tx.objectStore(STORE).clear();
+  tx.objectStore(CHECKPOINTS).clear();
+  backup.entries.forEach((e) => tx.objectStore(STORE).put(e));
+  backup.checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).put(cp));
+  tx.objectStore(SETTINGS).put(backup.title, "title");
+  tx.objectStore(SETTINGS).put(true, "seeded");
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = resolve;
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+  entries = backup.entries;
+  lastSeq = Math.max(0, ...entries.map((e) => e.seq));
+  sortEntries();
+  checkpoints = backup.checkpoints;
+  sortCheckpoints();
+  await trimToSpans();
+  pageTitle = backup.title;
+  showTitle();
+  selectedId = null;
+  selectedIds = new Set();
+  render();
+  flashStatus(`Imported ${entries.length} transaction${entries.length === 1 ? "" : "s"}`);
+}
+
 // ── Page title ──────────────────────────────────────────────────────────────
 
 let pageTitle = DEFAULT_TITLE;
@@ -1172,6 +1280,19 @@ $("settings").addEventListener("click", (ev) => {
   menu.style.top = r.bottom + 4 + "px";
 });
 $("settings-menu").addEventListener("click", (ev) => ev.stopPropagation());
+$("menu-export").addEventListener("click", () => {
+  closeRowMenu();
+  exportRegister();
+});
+$("menu-import").addEventListener("click", () => {
+  closeRowMenu();
+  $("import-file").value = "";
+  $("import-file").click();
+});
+$("import-file").addEventListener("change", () => {
+  const file = $("import-file").files[0];
+  if (file) importRegister(file).catch(fail);
+});
 $("menu-about").addEventListener("click", () => {
   closeRowMenu();
   $("about-version").textContent = APP_VERSION;

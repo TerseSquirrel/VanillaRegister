@@ -293,7 +293,8 @@ td.status { text-align: center; }
 #register th.num { width: 7.5rem; }
 
 /* Settings → Show Categories; hidden cells keep their place, so column numbers never shift. */
-.hide-categories .category { display: none; }
+.hide-categories .category,
+.hide-notes .notes { display: none; }
 
 tfoot td {
   background: #f0eee9;

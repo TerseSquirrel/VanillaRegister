@@ -12,7 +12,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 - Each entry is **F** (future, not yet reconciled) or **R** (reconciled). Past entries still marked F are flagged, and the status bar counts them.
 - Double-click a row to edit it. Right-click a row to copy it (text or CSV), duplicate, move it within its date (or Alt+↑/↓), delete or mark it.
 - Quick entry: Description and Notes suggest anything used twice or more, and picking a description fills in its last amount, notes and category.
-- Optional categories: turn on Show Categories in the gear (⚙) menu for a Category column next to Description. It suggests every category already used.
+- Optional columns: the gear (⚙) menu shows or hides Category (off at first, suggests every category used) and Notes. Description takes the room a hidden column leaves.
 - Click, drag, Shift-click or Ctrl/⌘-click to highlight several rows, then act on them all from the right-click menu.
 - Checkpoints: right-click a balanced row and choose Checkpoint here. Any later change on or before it asks first, and the checkpoint lists exactly what changed.
 - The title is editable (click the pencil), and the browser tab shows it.

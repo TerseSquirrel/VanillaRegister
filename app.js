@@ -273,19 +273,48 @@ async function importRegister(file) {
 // ── Page title ──────────────────────────────────────────────────────────────
 
 let pageTitle = DEFAULT_TITLE;
-let showCategories = false; // the Category column is optional and starts hidden
+// Optional columns, switched from the settings menu. Each choice is saved under its key in the settings store.
+const OPTIONAL_COLUMNS = {
+  showCategories: { item: "menu-categories", hiddenClass: "hide-categories", initial: false },
+  showNotes: { item: "menu-notes", hiddenClass: "hide-notes", initial: true },
+};
+let showCategories = OPTIONAL_COLUMNS.showCategories.initial;
+let showNotes = OPTIONAL_COLUMNS.showNotes.initial;
 
-function showCategoryColumn() {
-  document.body.classList.toggle("hide-categories", !showCategories);
-  const item = $("menu-categories");
-  item.classList.toggle("current", showCategories);
-  item.setAttribute("aria-checked", String(showCategories));
+function showColumns() {
+  const on = { showCategories, showNotes };
+  for (const [key, col] of Object.entries(OPTIONAL_COLUMNS)) {
+    document.body.classList.toggle(col.hiddenClass, !on[key]);
+    $(col.item).classList.toggle("current", on[key]);
+    $(col.item).setAttribute("aria-checked", String(on[key]));
+  }
+  sizeNotes();
 }
 
-async function toggleCategories() {
-  showCategories = !showCategories;
-  showCategoryColumn();
-  await write((store) => store.put(showCategories, "showCategories"), SETTINGS);
+// Description and Notes share what the fixed-width columns leave: equally while Category shows. With Category
+// hidden, the room it gave up goes 2:1 to Description and Notes; with Notes hidden, Description takes it all.
+// CSS cannot say this (a fixed-layout table ignores widths that mix % and rem), so Notes gets a width here.
+function sizeNotes() {
+  const notes = document.querySelector("#register th.notes");
+  notes.style.width = "";
+  if (showCategories || !showNotes) return;
+  const category = document.querySelector("#register th.category");
+  const desc = document.querySelector("#register th.desc");
+  // The width Category takes when shown: its CSS width plus padding and border.
+  const style = getComputedStyle(category);
+  const freed = parseFloat(style.width) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth);
+  const shared = desc.offsetWidth + notes.offsetWidth; // both auto now, so this is all the room left
+  const notesCol = (shared - freed) / 2 + freed / 3;
+  const pad = notes.offsetWidth - parseFloat(getComputedStyle(notes).width);
+  notes.style.width = Math.round(notesCol - pad) + "px";
+}
+
+window.addEventListener("resize", sizeNotes);
+
+async function toggleColumn(key) {
+  const value = key === "showNotes" ? (showNotes = !showNotes) : (showCategories = !showCategories);
+  showColumns();
+  await write((store) => store.put(value, key), SETTINGS);
 }
 
 function showTitle() {
@@ -525,6 +554,7 @@ function render() {
       pairAmounts(debitCell.firstChild, creditCell.firstChild);
       const descCell = inputCell("text", e.description);
       const notesCell = inputCell("text", e.notes);
+      notesCell.className = "notes";
       const categoryCell = inputCell("text", e.category ?? "", { placeholder: "Category" });
       categoryCell.className = "category";
       categoryCell.firstChild.setAttribute("list", "category-list");
@@ -558,7 +588,7 @@ function render() {
         cell(e.credit ? formatCents(e.credit) : "", "num"),
         cell(formatCents(balance), "num " + signClass(balance)),
         cell(e.status, "status"),
-        cell(e.notes)
+        cell(e.notes, "notes")
       );
       tr.addEventListener("mousedown", (ev) => {
         if (ev.button !== 0) return;
@@ -615,11 +645,18 @@ function render() {
 
 // ── Copy to clipboard ───────────────────────────────────────────────────────
 
-// Category is copied only while the column is shown.
+// Category and Notes are copied only while their columns are shown.
 function copyColumns() {
-  return showCategories
-    ? ["Date", "Description", "Category", "Debit", "Credit", "Balance", "Status", "Notes"]
-    : ["Date", "Description", "Debit", "Credit", "Balance", "Status", "Notes"];
+  return [
+    "Date",
+    "Description",
+    ...(showCategories ? ["Category"] : []),
+    "Debit",
+    "Credit",
+    "Balance",
+    "Status",
+    ...(showNotes ? ["Notes"] : []),
+  ];
 }
 
 function copyValues(r, amount) {
@@ -631,7 +668,7 @@ function copyValues(r, amount) {
     r.credit ? amount(r.credit) : "",
     amount(r.balance),
     r.status,
-    r.notes ?? "",
+    ...(showNotes ? [r.notes ?? ""] : []),
   ];
 }
 
@@ -812,14 +849,16 @@ function sortCheckpoints() {
 
 async function loadSettings() {
   const store = db.transaction(SETTINGS).objectStore(SETTINGS);
-  const [title, cats, cps] = await Promise.all([
+  const [title, cats, notes, cps] = await Promise.all([
     request(store.get("title")),
     request(store.get("showCategories")),
+    request(store.get("showNotes")),
     request(db.transaction(CHECKPOINTS).objectStore(CHECKPOINTS).getAll()),
   ]);
   if (typeof title === "string" && title) pageTitle = title;
-  showCategories = cats === true;
-  showCategoryColumn();
+  showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
+  showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
+  showColumns();
   checkpoints = cps;
   sortCheckpoints();
   await trimToSpans();
@@ -1330,10 +1369,12 @@ $("import-file").addEventListener("change", () => {
   const file = $("import-file").files[0];
   if (file) importRegister(file).catch(fail);
 });
-$("menu-categories").addEventListener("click", () => {
-  closeRowMenu();
-  toggleCategories().catch(fail);
-});
+for (const [key, col] of Object.entries(OPTIONAL_COLUMNS)) {
+  $(col.item).addEventListener("click", () => {
+    closeRowMenu();
+    toggleColumn(key).catch(fail);
+  });
+}
 $("menu-about").addEventListener("click", () => {
   closeRowMenu();
   $("about-version").textContent = APP_VERSION;

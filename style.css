@@ -88,10 +88,10 @@ h1 {
   stroke: none;
 }
 
-/* ── About ────────────────────────────────────────────────────────────────── */
+/* ── Dialogs (About, Import) ────────────────────────────────────────────────────────────────── */
 
 /* Styled like the register: a header bar like the column headings, striped rows, a footer like the status bar. */
-#about {
+dialog.box {
   min-width: 24rem;
   padding: 0;
   border: 1px solid #d6d3cc;
@@ -101,11 +101,11 @@ h1 {
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
 }
 
-#about::backdrop {
+dialog.box::backdrop {
   background: rgba(0, 0, 0, 0.25);
 }
 
-#about h2 {
+dialog.box h2 {
   margin: 0;
   padding: 0.5rem 1rem;
   text-align: center;
@@ -115,42 +115,42 @@ h1 {
   box-shadow: inset 0 -2px 0 #b9b4a8;
 }
 
-#about dl {
+dialog.box dl {
   display: grid;
   grid-template-columns: auto 1fr;
   margin: 0;
 }
 
-#about dt,
-#about dd {
+dialog.box dt,
+dialog.box dd {
   margin: 0;
   padding: 0.4rem 0.75rem;
   border-bottom: 1px solid #d6d3cc;
 }
 
-#about dt {
+dialog.box dt {
   color: #666;
   font-weight: 600;
   border-right: 1px solid #d6d3cc;
 }
 
 /* Every other row striped, as in the register. */
-#about dt:nth-of-type(even),
-#about dt:nth-of-type(even) + dd {
+dialog.box dt:nth-of-type(even),
+dialog.box dt:nth-of-type(even) + dd {
   background: #eceae4;
 }
 
-#about a {
+dialog.box a {
   color: #2f5f8f;
 }
 
-#about form {
+dialog.box form {
   padding: 0.4rem 0.75rem;
   text-align: right;
   background: #e9e6df;
 }
 
-#about form button {
+dialog.box form button {
   font: inherit;
   padding: 0.2rem 0.9rem;
   border: 1px solid #c9c5bc;
@@ -160,7 +160,7 @@ h1 {
   cursor: pointer;
 }
 
-#about form button:hover {
+dialog.box form button:hover {
   background: #e4e1da;
 }
 
@@ -332,20 +332,6 @@ td.actions button + button {
   margin-left: 0.25rem;
 }
 
-.pencil {
-  border: none;
-  background: none;
-  padding: 0 0.2rem;
-  font-size: 1rem;
-  color: #888;
-  cursor: pointer;
-  vertical-align: middle;
-}
-
-.pencil:hover {
-  color: #333;
-}
-
 #title-input {
   font: inherit;
   width: 16em;
@@ -419,6 +405,87 @@ td.actions button + button {
   border-radius: 2px;
   background: #f6dc95;
   border: 1px solid #e3b54a;
+}
+
+/* ── Accounts ─────────────────────────────────────────────────────────────── */
+
+/* The account name is the menu button for switching, adding and deleting accounts. */
+#account-button {
+  font: inherit;
+  color: inherit;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: none;
+  padding: 0 0.3rem;
+  margin-left: -0.3rem;
+  cursor: pointer;
+}
+
+#account-button:hover {
+  border-color: #c9c5bc;
+  background: #f7f6f2;
+}
+
+#account-button .caret {
+  margin-left: 0.35rem;
+  font-size: 0.75em;
+  color: #888;
+}
+
+#title-input {
+  font: inherit;
+}
+
+.menu .item .menu-amount {
+  float: right;
+  margin-left: 2.5rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* No accounts left: only the header and a way to start one. */
+#empty {
+  display: none;
+  max-width: 1100px;
+  padding: 3rem 0;
+  text-align: center;
+  color: #666;
+}
+
+.no-account #empty {
+  display: block;
+}
+
+.no-account .scroll,
+.no-account .totals,
+.no-account .statusbar {
+  display: none;
+}
+
+#empty-new {
+  font: inherit;
+  padding: 0.4rem 1rem;
+  border: 1px solid #c9c5bc;
+  border-radius: 3px;
+  background: #fbfaf7;
+  cursor: pointer;
+}
+
+#empty-new:hover {
+  background: #e2e6ea;
+}
+
+dialog.box p {
+  margin: 0;
+  padding: 0.75rem 1rem 0;
+  max-width: 28rem;
+}
+
+dialog.box form button + button {
+  margin-left: 0.4rem;
+}
+
+dialog.box form button.danger {
+  color: #c62828;
 }
 
 /* ── Right-click menu ─────────────────────────────────────────────────────── */

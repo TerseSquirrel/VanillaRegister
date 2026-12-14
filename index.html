@@ -8,7 +8,7 @@
 </head>
 <body>
   <header>
-    <h1><span id="title-text">Checking</span> <button type="button" id="edit-title" class="pencil" title="Edit title" aria-label="Edit title">&#9998;</button></h1>
+    <h1><button type="button" id="account-button" aria-haspopup="menu" title="Switch account"><span id="title-text">Checking</span><span class="caret" aria-hidden="true">&#9662;</span></button></h1>
     <div class="totals-row">
       <dl class="totals">
         <div><dt>Current Balance</dt><dd id="current-balance" class="num">$0.00</dd></div>
@@ -53,6 +53,11 @@
   </table>
   </div>
 
+  <div id="empty">
+    <p>Make an account to start a register, or import a backup from the gear (⚙) menu.</p>
+    <button type="button" id="empty-new">New account</button>
+  </div>
+
   <footer class="statusbar">
     <span id="status-text"></span>
     <span id="status-checkpoint" hidden></span>
@@ -60,6 +65,7 @@
   </footer>
 
   <ul id="row-menu" class="menu" role="menu" hidden></ul>
+  <ul id="account-menu" class="menu" role="menu" hidden></ul>
   <ul id="settings-menu" class="menu" role="menu" hidden>
     <li class="item" role="menuitem" id="menu-import">Import…</li>
     <li class="item" role="menuitem" id="menu-export">Export</li>
@@ -71,7 +77,18 @@
   </ul>
   <input type="file" id="import-file" accept=".json,application/json" hidden>
 
-  <dialog id="about" aria-labelledby="about-name">
+  <dialog id="import-dialog" class="box" aria-labelledby="import-name">
+    <h2 id="import-name">Import backup</h2>
+    <p id="import-what"></p>
+    <p id="import-here"></p>
+    <form method="dialog">
+      <button type="submit" value="">Cancel</button>
+      <button type="submit" value="add">Add</button>
+      <button type="submit" value="replace" class="danger">Replace all</button>
+    </form>
+  </dialog>
+
+  <dialog id="about" class="box" aria-labelledby="about-name">
     <h2 id="about-name">Terse Squirrel - Vanilla Register</h2>
     <dl>
       <dt>By</dt><dd>Damon Achey</dd>

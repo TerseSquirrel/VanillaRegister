@@ -9,10 +9,13 @@
 <body>
   <header>
     <h1><span id="title-text">Checking</span> <button type="button" id="edit-title" class="pencil" title="Edit title" aria-label="Edit title">&#9998;</button></h1>
-    <dl class="totals">
-      <div><dt>Current Balance</dt><dd id="current-balance" class="num">$0.00</dd></div>
-      <div class="future-total"><dt>Future Balance</dt><dd id="future-balance" class="num">$0.00</dd></div>
-    </dl>
+    <div class="totals-row">
+      <dl class="totals">
+        <div><dt>Current Balance</dt><dd id="current-balance" class="num">$0.00</dd></div>
+        <div class="future-total"><dt>Future Balance</dt><dd id="future-balance" class="num">$0.00</dd></div>
+      </dl>
+      <button type="button" id="settings" aria-haspopup="menu"></button>
+    </div>
   </header>
 
   <div class="scroll">
@@ -55,6 +58,20 @@
   </footer>
 
   <ul id="row-menu" class="menu" role="menu" hidden></ul>
+  <ul id="settings-menu" class="menu" role="menu" hidden>
+    <li class="item" role="menuitem" id="menu-about">About</li>
+  </ul>
+
+  <dialog id="about" aria-labelledby="about-name">
+    <h2 id="about-name">Terse Squirrel - Vanilla Register</h2>
+    <dl>
+      <dt>By</dt><dd>Damon Achey</dd>
+      <dt>Version</dt><dd id="about-version"></dd>
+      <dt>Website</dt><dd><a href="https://TerseSquirrel.com" target="_blank" rel="noopener">https://TerseSquirrel.com</a></dd>
+      <dt>Source</dt><dd><a href="https://github.com/TerseSquirrel/VanillaRegister" target="_blank" rel="noopener">https://github.com/TerseSquirrel/VanillaRegister</a></dd>
+    </dl>
+    <form method="dialog"><button type="submit" autofocus>Close</button></form>
+  </dialog>
 
   <!-- Suggestions for quick entry: descriptions and notes used two or more times. -->
   <datalist id="desc-list"></datalist>

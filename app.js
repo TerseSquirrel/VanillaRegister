@@ -5,6 +5,7 @@ const SETTINGS = "settings";
 const CHECKPOINTS = "checkpoints";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
+const APP_VERSION = "0.1.0";
 const DEFAULT_TITLE = "Checking";
 
 // Every entry is Future (F) until it is Reconciled (R); blank is not allowed.
@@ -259,6 +260,13 @@ const ICONS = {
   save: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   cancel: '<path d="M6 6l12 12M18 6L6 18"/>',
   delete: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3"/>',
+  // A solid gear: eight blunt, rounded teeth round a ring with a hole.
+  settings:
+    '<g class="solid">' +
+    [0, 45, 90, 135, 180, 225, 270, 315]
+      .map((a) => `<rect x="9.6" y="1" width="4.8" height="5" rx="1.2" transform="rotate(${a} 12 12)"/>`)
+      .join("") +
+    '<path fill-rule="evenodd" d="M12 4a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM12 8.6a3.4 3.4 0 1 1 0 6.8a3.4 3.4 0 1 1 0-6.8z"/></g>',
 };
 
 function setIcon(b, icon, label) {
@@ -1041,6 +1049,7 @@ function duplicateEntry(entry) {
 
 function closeRowMenu() {
   $("row-menu").hidden = true;
+  $("settings-menu").hidden = true;
 }
 
 // list: the highlighted entries the menu acts on. Duplicate works on one row only and is greyed out for several.
@@ -1131,7 +1140,7 @@ function fail(err) {
 
 // Arrow keys move the highlight and Enter edits it, unless the keys are going to a field.
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape" && !$("row-menu").hidden) {
+  if (ev.key === "Escape" && !($("row-menu").hidden && $("settings-menu").hidden)) {
     closeRowMenu();
     return;
   }
@@ -1147,6 +1156,31 @@ document.addEventListener("keydown", (ev) => {
 });
 
 setIcon($("add"), "save", "Add");
+
+// ── Settings ────────────────────────────────────────────────────────────────
+
+setIcon($("settings"), "settings", "Settings");
+$("settings").addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  const menu = $("settings-menu");
+  const open = menu.hidden;
+  closeRowMenu();
+  if (!open) return;
+  menu.hidden = false;
+  const r = $("settings").getBoundingClientRect();
+  menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 4) + "px";
+  menu.style.top = r.bottom + 4 + "px";
+});
+$("settings-menu").addEventListener("click", (ev) => ev.stopPropagation());
+$("menu-about").addEventListener("click", () => {
+  closeRowMenu();
+  $("about-version").textContent = APP_VERSION;
+  $("about").showModal();
+});
+// A click on the backdrop, outside the box, closes it.
+$("about").addEventListener("click", (ev) => {
+  if (ev.target === $("about")) $("about").close();
+});
 // A click inside the menu that is not on an action (Mark as, a divider) leaves it open.
 $("row-menu").addEventListener("click", (ev) => ev.stopPropagation());
 setIcon($("reset"), "cancel", "Clear");

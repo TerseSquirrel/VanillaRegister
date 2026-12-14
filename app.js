@@ -251,7 +251,6 @@ function statusCell(value) {
 
 // Line icons, drawn in the button's text colour.
 const ICONS = {
-  add: '<path d="M12 5v14M5 12h14"/>',
   save: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   cancel: '<path d="M6 6l12 12M18 6L6 18"/>',
   delete: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3"/>',
@@ -348,7 +347,15 @@ function render() {
         cell(e.status, "status"),
         cell(e.notes)
       );
-      tr.addEventListener("click", (ev) => selectRow(e.id, ev));
+      tr.addEventListener("mousedown", (ev) => {
+        if (ev.button !== 0) return;
+        selectRow(e.id, ev);
+        // Dragging from here highlights every row between this one and the row under the pointer.
+        drag = { anchor: e.id, base: ev.ctrlKey || ev.metaKey ? new Set(selectedIds) : null };
+      });
+      tr.addEventListener("mouseover", () => {
+        if (drag) dragTo(e.id);
+      });
       tr.addEventListener("contextmenu", (ev) => {
         ev.preventDefault();
         // Right-click inside the highlight keeps it; anywhere else highlights just this row.
@@ -440,6 +447,25 @@ function moveSelection(step, extend = false) {
   else selectOnly(next.id);
   showSelection(true);
 }
+
+// Click-and-drag highlighting; Ctrl/Cmd-drag adds the dragged rows to what was already highlighted.
+let drag = null;
+
+function dragTo(id) {
+  const a = entries.findIndex((e) => e.id === drag.anchor);
+  const b = entries.findIndex((e) => e.id === id);
+  if (a === -1 || b === -1) return;
+  const [lo, hi] = a < b ? [a, b] : [b, a];
+  const range = entries.slice(lo, hi + 1).map((e) => e.id);
+  selectedIds = new Set([...(drag.base ?? []), ...range]);
+  selectedId = id;
+  anchorId = drag.anchor;
+  showSelection(false);
+}
+
+document.addEventListener("mouseup", () => {
+  drag = null;
+});
 
 function selectedEntries() {
   return entries.filter((e) => selectedIds.has(e.id));
@@ -653,7 +679,9 @@ document.addEventListener("keydown", (ev) => {
   ev.preventDefault();
 });
 
-setIcon($("add"), "add", "Add");
+setIcon($("add"), "save", "Add");
+// A click inside the menu that is not on an action (Mark as, a divider) leaves it open.
+$("row-menu").addEventListener("click", (ev) => ev.stopPropagation());
 setIcon($("reset"), "cancel", "Clear");
 $("reset").addEventListener("click", () => resetNewEntry());
 pairAmounts($("in-debit"), $("in-credit"));

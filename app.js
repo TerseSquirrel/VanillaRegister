@@ -8,8 +8,8 @@ const DEFAULT_TITLE = "Checking";
 
 // Every entry is Future (F) until it is Reconciled (R); blank is not allowed.
 const STATUSES = [
-  ["F", "Future (F)"],
-  ["R", "Reconciled (R)"],
+  ["R", "Reconciled"],
+  ["F", "Future"],
 ];
 const DEFAULT_STATUS = "F";
 
@@ -200,7 +200,11 @@ function inputCell(type, value, attrs = {}) {
 function statusCell(value) {
   const td = document.createElement("td");
   const select = document.createElement("select");
-  for (const [v, label] of STATUSES) select.add(new Option(label, v, false, v === value));
+  for (const [v, name] of STATUSES) {
+    const opt = new Option(v, v, false, v === value);
+    opt.title = name;
+    select.add(opt);
+  }
   td.append(select);
   return td;
 }

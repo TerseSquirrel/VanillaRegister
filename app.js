@@ -111,13 +111,55 @@ function openDb() {
   return request(req);
 }
 
-function write(fn, storeName = STORE) {
-  const tx = db.transaction(storeName, "readwrite");
-  fn(tx.objectStore(storeName));
+// Every saved change tells the register's other tabs and windows in this browser, which reload to show it.
+// quiet: a change only this tab cares about (which account it shows).
+const channel = "BroadcastChannel" in window ? new BroadcastChannel(DB_NAME) : null;
+
+function finished(tx, quiet = false) {
   return new Promise((resolve, reject) => {
-    tx.oncomplete = resolve;
+    tx.oncomplete = () => {
+      if (!quiet) channel?.postMessage("changed");
+      resolve();
+    };
     tx.onerror = tx.onabort = () => reject(tx.error);
   });
+}
+
+function write(fn, storeName = STORE, quiet = false) {
+  const tx = db.transaction(storeName, "readwrite");
+  fn(tx.objectStore(storeName));
+  return finished(tx, quiet);
+}
+
+// Another tab saved something: reload the accounts, settings and this tab's account, keeping its place.
+// A row or account name being edited here is left alone; the reload waits until that edit ends.
+let reloadPending = false;
+channel?.addEventListener("message", () => {
+  reloadPending = true;
+  reloadIfIdle();
+});
+
+function reloadIfIdle() {
+  if (!reloadPending || !db || editingId || $("title-input")) return;
+  reloadPending = false;
+  reload().catch(fail);
+}
+
+async function reload() {
+  const store = db.transaction(SETTINGS).objectStore(SETTINGS);
+  const [list, cats, notes] = await Promise.all([
+    request(db.transaction(ACCOUNTS).objectStore(ACCOUNTS).getAll()),
+    request(store.get("showCategories")),
+    request(store.get("showNotes")),
+  ]);
+  accounts = list;
+  sortAccounts();
+  showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
+  showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
+  const scroll = document.querySelector(".scroll").scrollTop;
+  await openAccount(account?.id, { keepPlace: true });
+  showColumns();
+  document.querySelector(".scroll").scrollTop = scroll;
 }
 
 // One-time move of entries saved by the localStorage version, into the first account.
@@ -205,11 +247,15 @@ function byAccount(storeName, id) {
 }
 
 // Show one account: load its entries and checkpoints, and remember it for the next visit.
-async function openAccount(id) {
+// keepPlace: a reload of the same account, which keeps the highlighted rows and scroll position.
+async function openAccount(id, { keepPlace = false } = {}) {
+  const same = keepPlace && account && accounts.some((a) => a.id === account.id) && id === account.id;
   account = accounts.find((a) => a.id === id) ?? accounts[0] ?? null;
   editingId = null;
-  selectedId = null;
-  selectedIds = new Set();
+  if (!same) {
+    selectedId = null;
+    selectedIds = new Set();
+  }
   entries = [];
   checkpoints = [];
   otherEntries = [];
@@ -236,12 +282,16 @@ async function openAccount(id) {
     sortCheckpoints();
     await trimToSpans();
   }
-  await write((store) => store.put(account?.id ?? null, "currentAccount"), SETTINGS);
+  // The tab remembers its own account across a refresh; a new tab starts on the account used last anywhere.
+  sessionStorage.setItem(TAB_ACCOUNT_KEY, account?.id ?? "");
+  await write((store) => store.put(account?.id ?? null, "currentAccount"), SETTINGS, true);
   showTitle();
   render();
   // Open with the highlighted entry as near the middle of the register as it can go.
-  $("entries").querySelector("tr.selected")?.scrollIntoView({ block: "center" });
+  if (!same) $("entries").querySelector("tr.selected")?.scrollIntoView({ block: "center" });
 }
+
+const TAB_ACCOUNT_KEY = "vanilla-register.account";
 
 async function start() {
   db = await openDb();
@@ -259,7 +309,7 @@ async function start() {
   showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
   showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
   showColumns();
-  await openAccount(current);
+  await openAccount(sessionStorage.getItem(TAB_ACCOUNT_KEY) || current);
 }
 
 // A new account starts empty, with its name ready to type over.
@@ -286,10 +336,7 @@ async function deleteAccount() {
   otherEntries
     .filter((e) => e.transferAccount === gone.id)
     .forEach(({ transfer, transferAccount, ...rest }) => tx.objectStore(STORE).put(rest));
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = resolve;
-    tx.onerror = tx.onabort = () => reject(tx.error);
-  });
+  await finished(tx);
   accounts = accounts.filter((a) => a !== gone);
   await openAccount(accounts[0]?.id);
   flashStatus(`Deleted ${gone.name}`);
@@ -577,10 +624,7 @@ async function importRegister(file) {
   data.entries.forEach((e) => tx.objectStore(STORE).put(e));
   data.checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).put(cp));
   tx.objectStore(SETTINGS).put(true, "seeded");
-  await new Promise((resolve, reject) => {
-    tx.oncomplete = resolve;
-    tx.onerror = tx.onabort = () => reject(tx.error);
-  });
+  await finished(tx);
   accounts = how === "replace" ? [...data.accounts] : [...accounts, ...data.accounts];
   sortAccounts();
   lastSeq = Math.max(lastSeq, ...data.entries.map((e) => e.seq));
@@ -622,15 +666,13 @@ function startTitleEdit() {
       const tx = db.transaction([ACCOUNTS, STORE], "readwrite");
       tx.objectStore(ACCOUNTS).put(editing);
       twins.forEach((e) => tx.objectStore(STORE).put(e));
-      await new Promise((resolve, reject) => {
-        tx.oncomplete = resolve;
-        tx.onerror = tx.onabort = () => reject(tx.error);
-      });
+      await finished(tx);
       twins.forEach(rememberEntry);
       sortAccounts();
       render();
     }
     showTitle();
+    reloadIfIdle();
   };
   input.addEventListener("keydown", (ev) => {
     if (ev.key === "Enter") finish(true).catch(fail);
@@ -986,6 +1028,7 @@ function render() {
   if (!selectedId || !selectedIds.size) selectOnly(selectedId ?? defaultSelection(today));
   showSelection(false);
 
+  queueMicrotask(reloadIfIdle); // a change from another tab that waited for an edit to end
   const editing = tbody.querySelector("tr.editing");
   if (editing) {
     const field = editing.cells[editFocusCol]?.querySelector("input, select") ?? editing.querySelector("input");

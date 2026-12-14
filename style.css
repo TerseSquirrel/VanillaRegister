@@ -74,8 +74,49 @@ tbody tr:not(.editing) {
   cursor: pointer;
 }
 
+tbody tr:not(.editing) {
+  user-select: none; /* a double-click edits the row instead of selecting a word */
+}
+
 tbody tr:not(.editing):hover {
   background: #e2e6ea;
+}
+
+/* Dated after today: faded. */
+tbody tr.future td {
+  color: #a5a39c;
+}
+
+tbody tr.future td.positive {
+  color: #8dba90;
+}
+
+tbody tr.future td.negative {
+  color: #dc9a9a;
+}
+
+/* Highlighted row: one click, or the arrow keys. */
+tbody tr.selected td {
+  background: #cddcee;
+}
+
+tbody tr.selected td:first-child {
+  box-shadow: inset 3px 0 0 #4a78b0;
+}
+
+/* Dated today or earlier but still F: not yet reconciled, so it stands out. */
+tbody tr.due td.status {
+  background: #f2c14e;
+  color: #4a3500;
+  font-weight: 700;
+}
+
+tbody tr.due td:first-child {
+  box-shadow: inset 4px 0 0 #e0a100;
+}
+
+tbody tr.due.selected td:first-child {
+  box-shadow: inset 4px 0 0 #e0a100, inset 7px 0 0 #4a78b0;
 }
 
 .num {

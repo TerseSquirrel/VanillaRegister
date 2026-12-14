@@ -23,6 +23,7 @@ const $ = (id) => document.getElementById(id);
 let db = null;
 let entries = []; // in-memory copy, kept in register order
 let editingId = null;
+let selectedId = null; // highlighted row; arrows move it, double-click or Enter edits it
 
 function newId() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -244,9 +245,11 @@ function render() {
 
     const tr = document.createElement("tr");
     tr.dataset.id = e.id;
+    if (e.date > today) tr.classList.add("future");
+    else if (e.status === "F") tr.classList.add("due"); // dated today or earlier, not yet reconciled
 
     if (e.id === editingId) {
-      tr.className = "editing";
+      tr.classList.add("editing");
       const actions = document.createElement("td");
       actions.className = "actions";
       actions.append(
@@ -268,7 +271,7 @@ function render() {
         if (ev.key === "Escape") cancelEdit();
       });
     } else {
-      tr.title = "Click to edit";
+      tr.title = "Double-click to edit";
       tr.append(
         cell(e.date),
         cell(e.description),
@@ -278,7 +281,8 @@ function render() {
         cell(e.status, "status"),
         cell(e.notes)
       );
-      tr.addEventListener("click", () => startEdit(e.id));
+      tr.addEventListener("click", () => selectRow(e.id));
+      tr.addEventListener("dblclick", () => startEdit(e.id));
     }
     tbody.append(tr);
   }
@@ -286,8 +290,39 @@ function render() {
   setAmount($("current-balance"), current);
   setAmount($("future-balance"), balance);
 
+  if (!entries.some((e) => e.id === selectedId)) selectedId = defaultSelection(today);
+  showSelection(false);
+
   const editRow = tbody.querySelector("tr.editing input");
   if (editRow) editRow.focus();
+}
+
+// The last entry dated today or earlier; with none, the first entry.
+function defaultSelection(today) {
+  let pick = null;
+  for (const e of entries) if (e.date <= today) pick = e.id;
+  return pick ?? entries[0]?.id ?? null;
+}
+
+function showSelection(scroll) {
+  for (const tr of $("entries").rows) {
+    const on = tr.dataset.id === selectedId;
+    tr.classList.toggle("selected", on);
+    if (on && scroll) tr.scrollIntoView({ block: "nearest" });
+  }
+}
+
+function selectRow(id) {
+  selectedId = id;
+  showSelection(false);
+}
+
+function moveSelection(step) {
+  const i = entries.findIndex((e) => e.id === selectedId);
+  const next = entries[Math.min(entries.length - 1, Math.max(0, i + step))];
+  if (!next) return;
+  selectedId = next.id;
+  showSelection(true);
 }
 
 function readRow(inputs) {
@@ -325,7 +360,9 @@ async function addEntry() {
   const entry = readRow(inputs);
   if (!validate(entry, inputs)) return;
 
-  await putEntry({ id: newId(), seq: nextSeq(), ...entry });
+  const id = newId();
+  await putEntry({ id, seq: nextSeq(), ...entry });
+  selectedId = id;
 
   for (const key of ["desc", "debit", "credit", "notes"]) inputs[key].value = "";
   inputs.status.value = DEFAULT_STATUS;
@@ -335,6 +372,7 @@ async function addEntry() {
 
 function startEdit(id) {
   editingId = id;
+  selectedId = id;
   render();
 }
 
@@ -368,6 +406,16 @@ function fail(err) {
   console.error(err);
   alert("Vanilla Register could not reach browser storage: " + (err && err.message ? err.message : err));
 }
+
+// Arrow keys move the highlight and Enter edits it, unless the keys are going to a field.
+document.addEventListener("keydown", (ev) => {
+  if (editingId || ev.target.closest("input, select, textarea, button")) return;
+  if (ev.key === "ArrowDown") moveSelection(1);
+  else if (ev.key === "ArrowUp") moveSelection(-1);
+  else if (ev.key === "Enter" && selectedId) startEdit(selectedId);
+  else return;
+  ev.preventDefault();
+});
 
 $("add").addEventListener("click", () => addEntry().catch(fail));
 $("new-entry").addEventListener("keydown", (ev) => {

@@ -1589,6 +1589,21 @@ async function deleteEntries(list) {
   render();
 }
 
+// Move entries to another account, keeping their date and order. A checkpoint here that covered one lists it as a change.
+async function moveEntries(list, to) {
+  if (!list.length || list.some((e) => e.transfer)) return;
+  if (!confirmCheckpoint(checkpointsTouched(...list), list.length === 1 ? "This transaction" : "Some of these transactions")) return;
+  const moved = list.map((e) => ({ ...e, account: to.id }));
+  await write((store) => moved.forEach((e) => store.put(e)));
+  const ids = new Set(moved.map((e) => e.id));
+  entries = entries.filter((e) => !ids.has(e.id));
+  otherEntries.push(...moved);
+  sortOtherEntries();
+  editingId = null;
+  render();
+  flashStatus(`Moved ${moved.length} transaction${moved.length === 1 ? "" : "s"} to ${to.name}`);
+}
+
 function deleteEntry(entry) {
   return deleteEntries([entry]);
 }
@@ -1677,12 +1692,21 @@ function openRowMenu(list, x, y) {
     item("CSV (w/Header)", () => copyEntries(list, "csv", true).catch(fail)),
   ]);
 
+  // Transfers stay put: each is tied to its twin in the account it names.
+  const others = accounts.filter((a) => a !== account);
+  const moveLabel = many ? `Move ${list.length} Transactions` : "Move Transaction";
+  const moveTo =
+    others.length && !list.some((e) => e.transfer)
+      ? flyout(moveLabel, others.map((a) => item(a.name, () => moveEntries(list, a).catch(fail))))
+      : item(moveLabel, () => {}, "disabled");
+
   menu.replaceChildren(
     copy,
     item("Duplicate", () => duplicateEntry(list[0]), many ? "disabled" : ""),
     item("Move up", () => moveEntry(list[0], -1).catch(fail), many || !sameDateNeighbor(list[0], -1) ? "disabled" : ""),
     item("Move down", () => moveEntry(list[0], 1).catch(fail), many || !sameDateNeighbor(list[0], 1) ? "disabled" : ""),
     divider(),
+    moveTo,
     item(many ? `Delete ${list.length} transactions` : "Delete", () => deleteEntries(list).catch(fail), "danger"),
     divider(),
     item("Checkpoint here", () => addCheckpoint(list[0]).catch(fail), many ? "disabled" : ""),

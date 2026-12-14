@@ -499,7 +499,10 @@ async function exportRegister() {
   };
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
-  link.download = `vanilla-register-${todayString()}.json`;
+  // Local date and time in the name, so several exports a day sort and never overwrite each other.
+  const now = new Date();
+  const time = String(now.getHours()).padStart(2, "0") + String(now.getMinutes()).padStart(2, "0") + String(now.getSeconds()).padStart(2, "0");
+  link.download = `vanilla-register-${todayString()}-${time}.json`;
   document.body.append(link);
   link.click();
   link.remove();

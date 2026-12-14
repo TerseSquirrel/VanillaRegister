@@ -32,7 +32,7 @@
     <tfoot>
       <tr id="new-entry">
         <td><input type="date" id="in-date" required></td>
-        <td><input type="text" id="in-desc" placeholder="Description" required></td>
+        <td><input type="text" id="in-desc" placeholder="Description" list="desc-list" autocomplete="off" required></td>
         <td><input type="number" id="in-debit" min="0" step="0.01" placeholder="0.00"></td>
         <td><input type="number" id="in-credit" min="0" step="0.01" placeholder="0.00"></td>
         <td class="actions"><button type="button" id="add">Add</button><button type="button" id="reset">Clear</button></td>
@@ -42,7 +42,7 @@
             <option value="F" title="Future" selected>F</option>
           </select>
         </td>
-        <td><input type="text" id="in-notes" placeholder="Notes"></td>
+        <td><input type="text" id="in-notes" placeholder="Notes" list="notes-list" autocomplete="off"></td>
       </tr>
     </tfoot>
   </table>
@@ -53,6 +53,10 @@
   </footer>
 
   <ul id="row-menu" class="menu" role="menu" hidden></ul>
+
+  <!-- Suggestions for quick entry: descriptions and notes used two or more times. -->
+  <datalist id="desc-list"></datalist>
+  <datalist id="notes-list"></datalist>
 
   <script src="app.js"></script>
 </body>

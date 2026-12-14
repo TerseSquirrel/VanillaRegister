@@ -274,6 +274,55 @@ function button(icon, label, onClick) {
   return b;
 }
 
+// ── Quick entry ─────────────────────────────────────────────────────────────
+
+// Fill a datalist with the values of one field used two or more times: most used first, then most recent,
+// spelled as last entered. Matching ignores case and surrounding space.
+function fillSuggestions(listId, field) {
+  const seen = new Map(); // key -> { text, count, last }
+  entries.forEach((e, i) => {
+    const text = (e[field] || "").trim();
+    if (!text) return;
+    const key = text.toLowerCase();
+    const s = seen.get(key) ?? { text, count: 0, last: 0 };
+    s.count += 1;
+    if (i >= s.last) Object.assign(s, { text, last: i });
+    seen.set(key, s);
+  });
+  const top = [...seen.values()]
+    .filter((s) => s.count >= 2)
+    .sort((a, b) => b.count - a.count || b.last - a.last)
+    .slice(0, 50);
+  $(listId).replaceChildren(...top.map((s) => new Option(s.text)));
+}
+
+function refreshSuggestions() {
+  fillSuggestions("desc-list", "description");
+  fillSuggestions("notes-list", "notes");
+}
+
+// Picking a known description fills the amount and notes from the latest entry with it, only where still empty.
+function autofillFrom(desc, debit, credit, notes, excludeId = null) {
+  const key = desc.value.trim().toLowerCase();
+  if (!key) return;
+  const last = entries.findLast((e) => e.id !== excludeId && e.description.trim().toLowerCase() === key);
+  if (!last) return;
+  if (!debit.value && !credit.value) {
+    if (last.debit) debit.value = centsToInput(last.debit);
+    else if (last.credit) credit.value = centsToInput(last.credit);
+  }
+  if (!notes.value && last.notes) notes.value = last.notes;
+}
+
+// Autofill on a pick from the suggestion list, or on leaving the field with a full known description typed.
+function wireAutofill(desc, debit, credit, notes, excludeId = null) {
+  const run = () => autofillFrom(desc, debit, credit, notes, excludeId);
+  desc.addEventListener("input", (ev) => {
+    if (ev.inputType === "insertReplacementText" || ev.inputType === undefined) run();
+  });
+  desc.addEventListener("change", run);
+}
+
 // An entry is a debit or a credit, never both: typing an amount in one clears the other.
 function pairAmounts(debit, credit) {
   debit.addEventListener("input", () => {
@@ -323,14 +372,21 @@ function render() {
       const debitCell = inputCell("number", centsToInput(e.debit), { min: "0", step: "0.01", placeholder: "0.00" });
       const creditCell = inputCell("number", centsToInput(e.credit), { min: "0", step: "0.01", placeholder: "0.00" });
       pairAmounts(debitCell.firstChild, creditCell.firstChild);
+      const descCell = inputCell("text", e.description);
+      const notesCell = inputCell("text", e.notes);
+      descCell.firstChild.setAttribute("list", "desc-list");
+      notesCell.firstChild.setAttribute("list", "notes-list");
+      descCell.firstChild.autocomplete = "off";
+      notesCell.firstChild.autocomplete = "off";
+      wireAutofill(descCell.firstChild, debitCell.firstChild, creditCell.firstChild, notesCell.firstChild, e.id);
       tr.append(
         inputCell("date", e.date),
-        inputCell("text", e.description),
+        descCell,
         debitCell,
         creditCell,
         actions,
         statusCell(e.status),
-        inputCell("text", e.notes)
+        notesCell
       );
       tr.addEventListener("keydown", (ev) => {
         if (ev.key === "Enter") saveEdit(tr).catch(fail);
@@ -369,6 +425,7 @@ function render() {
 
   setAmount($("current-balance"), current);
   setAmount($("future-balance"), balance);
+  refreshSuggestions();
 
   const due = entries.filter((e) => e.date <= today && e.status === "F").length;
   const bar = $("status-text");
@@ -685,6 +742,7 @@ $("row-menu").addEventListener("click", (ev) => ev.stopPropagation());
 setIcon($("reset"), "cancel", "Clear");
 $("reset").addEventListener("click", () => resetNewEntry());
 pairAmounts($("in-debit"), $("in-credit"));
+wireAutofill($("in-desc"), $("in-debit"), $("in-credit"), $("in-notes"));
 document.querySelector(".scroll").addEventListener("scroll", closeRowMenu);
 $("add").addEventListener("click", () => addEntry().catch(fail));
 $("new-entry").addEventListener("keydown", (ev) => {

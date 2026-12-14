@@ -157,12 +157,6 @@ function showTitle() {
   document.title = `${APP_NAME} - ${pageTitle}`;
 }
 
-async function loadTitle() {
-  const saved = await request(db.transaction(SETTINGS).objectStore(SETTINGS).get("title"));
-  if (typeof saved === "string" && saved) pageTitle = saved;
-  showTitle();
-}
-
 function startTitleEdit() {
   const input = document.createElement("input");
   input.type = "text";
@@ -351,12 +345,24 @@ function render() {
   let balance = 0;
   let current = 0;
 
-  for (const e of entries) {
+  const reports = checkpoints.map((cp) => checkpointReport(cp));
+  const changedIds = new Set(reports.flatMap((r) => r.changedIds));
+  // A checkpoint's divider goes after the last row it covers; one that covers none goes first.
+  const dividersAfter = new Map(); // entry index (-1 = before the first row) -> reports
+  for (const r of reports) {
+    const at = r.lastIndex;
+    dividersAfter.set(at, [...(dividersAfter.get(at) ?? []), r]);
+  }
+  for (const r of dividersAfter.get(-1) ?? []) tbody.append(checkpointRow(r));
+
+  entries.forEach((e, index) => {
     balance += e.credit - e.debit;
     if (e.date <= today) current = balance;
 
     const tr = document.createElement("tr");
     tr.dataset.id = e.id;
+    if (index % 2) tr.classList.add("alt"); // stripes by entry, so a checkpoint divider does not shift them
+    if (changedIds.has(e.id)) tr.classList.add("cp-changed");
     if (e.date > today) tr.classList.add("future");
     else if (e.status === "F") tr.classList.add("due"); // dated today or earlier, not yet reconciled
 
@@ -421,7 +427,8 @@ function render() {
       tr.addEventListener("dblclick", (ev) => startEdit(e.id, ev.target.closest("td")?.cellIndex));
     }
     tbody.append(tr);
-  }
+    for (const r of dividersAfter.get(index) ?? []) tbody.append(checkpointRow(r));
+  });
 
   setAmount($("current-balance"), current);
   setAmount($("future-balance"), balance);
@@ -433,6 +440,14 @@ function render() {
     ? `${due} unreconciled past transaction${due === 1 ? "" : "s"}`
     : "All past transactions reconciled";
   bar.classList.toggle("has-due", due > 0);
+  const drifted = reports.filter((r) => r.changes.length);
+  const cpBar = $("status-checkpoint");
+  cpBar.textContent = drifted.length
+    ? `Checkpoint ${drifted[0].cp.date} has ${drifted[0].changes.length} change${drifted[0].changes.length === 1 ? "" : "s"}` +
+      (drifted[0].off ? `, off by ${signedDollars(drifted[0].off)}` : "") +
+      (drifted.length > 1 ? ` (+${drifted.length - 1} more)` : "")
+    : "";
+  cpBar.hidden = !drifted.length;
 
   for (const id of selectedIds) if (!entries.some((e) => e.id === id)) selectedIds.delete(id);
   if (!entries.some((e) => e.id === selectedId)) selectedId = null;
@@ -445,6 +460,161 @@ function render() {
     field.focus();
     if (field.type === "text" || field.type === "number") field.select();
   }
+}
+
+// ── Checkpoints ─────────────────────────────────────────────────────────────
+// A checkpoint records the register as it stood, up to and including one row: that row's place in register
+// order (date, then order added), the balance there, and the date and amounts of every row it covers. Anything
+// that later changes those rows is listed under the checkpoint, so a stray back-dated entry is easy to find.
+
+let checkpoints = []; // [{ id, date, seq, balance, snapshot: { [entryId]: { date, description, debit, credit } }, created }]
+
+function covers(cp, e) {
+  return e.date < cp.date || (e.date === cp.date && e.seq <= cp.seq);
+}
+
+function snapshotOf(list) {
+  const snap = {};
+  for (const e of list) snap[e.id] = { date: e.date, description: e.description, debit: e.debit, credit: e.credit };
+  return snap;
+}
+
+function sumOf(list) {
+  return list.reduce((s, e) => s + e.credit - e.debit, 0);
+}
+
+function signedDollars(cents) {
+  return (cents < 0 ? "-$" : "+$") + formatCents(Math.abs(cents));
+}
+
+function amountText(x) {
+  return x.debit ? "-" + formatCents(x.debit) : "+" + formatCents(x.credit);
+}
+
+async function saveCheckpoints() {
+  await write((store) => store.put(checkpoints, "checkpoints"), SETTINGS);
+}
+
+async function loadSettings() {
+  const store = db.transaction(SETTINGS).objectStore(SETTINGS);
+  const [title, cps] = await Promise.all([request(store.get("title")), request(store.get("checkpoints"))]);
+  if (typeof title === "string" && title) pageTitle = title;
+  if (Array.isArray(cps)) checkpoints = cps;
+  showTitle();
+}
+
+async function addCheckpoint(entry) {
+  const list = entries.filter((e) => e.date < entry.date || (e.date === entry.date && e.seq <= entry.seq));
+  checkpoints = checkpoints.filter((cp) => !(cp.date === entry.date && cp.seq === entry.seq));
+  checkpoints.push({
+    id: newId(),
+    date: entry.date,
+    seq: entry.seq,
+    balance: sumOf(list),
+    snapshot: snapshotOf(list),
+    created: Date.now(),
+  });
+  checkpoints.sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
+  await saveCheckpoints();
+  render();
+}
+
+// Accept the register as it now stands up to this checkpoint.
+async function acceptCheckpoint(cp) {
+  const list = entries.filter((e) => covers(cp, e));
+  Object.assign(cp, { balance: sumOf(list), snapshot: snapshotOf(list), created: Date.now() });
+  await saveCheckpoints();
+  render();
+}
+
+async function removeCheckpoint(cp) {
+  if (!confirm(`Remove the checkpoint at ${cp.date}?`)) return;
+  checkpoints = checkpoints.filter((x) => x.id !== cp.id);
+  await saveCheckpoints();
+  render();
+}
+
+// What changed under a checkpoint since it was set: rows added, changed (date or amount), moved out, or deleted.
+function checkpointReport(cp) {
+  const inside = entries.filter((e) => covers(cp, e));
+  const changes = [];
+  const changedIds = [];
+  for (const e of inside) {
+    const was = cp.snapshot[e.id];
+    if (!was) {
+      changes.push(`Added: ${e.date} ${e.description} ${amountText(e)}`);
+      changedIds.push(e.id);
+    } else if (was.date !== e.date || was.debit !== e.debit || was.credit !== e.credit) {
+      const parts = [];
+      if (was.date !== e.date) parts.push(`date ${was.date} → ${e.date}`);
+      if (was.debit !== e.debit || was.credit !== e.credit) parts.push(`amount ${amountText(was)} → ${amountText(e)}`);
+      changes.push(`Changed: ${e.description}, ${parts.join(", ")}`);
+      changedIds.push(e.id);
+    }
+  }
+  const insideIds = new Set(inside.map((e) => e.id));
+  for (const [id, was] of Object.entries(cp.snapshot)) {
+    if (insideIds.has(id)) continue;
+    const now = entries.find((e) => e.id === id);
+    changes.push(
+      now
+        ? `Moved out: ${was.description} ${amountText(was)}, date ${was.date} → ${now.date}`
+        : `Deleted: ${was.date} ${was.description} ${amountText(was)}`
+    );
+  }
+  const lastIndex = inside.length ? entries.indexOf(inside[inside.length - 1]) : -1;
+  return { cp, changes, changedIds, off: sumOf(inside) - cp.balance, lastIndex };
+}
+
+function checkpointRow(r) {
+  const tr = document.createElement("tr");
+  tr.className = "checkpoint" + (r.changes.length ? " drift" : "");
+  const td = document.createElement("td");
+  td.colSpan = 7;
+  const line = document.createElement("div");
+  line.className = "cp-line";
+  const label = document.createElement("span");
+  label.className = "cp-label";
+  label.textContent = r.changes.length
+    ? `⚠ Checkpoint ${r.cp.date}: was $${formatCents(r.cp.balance)}` +
+      (r.off ? `, now off by ${signedDollars(r.off)}` : ", same total") +
+      ` · ${r.changes.length} change${r.changes.length === 1 ? "" : "s"}`
+    : `✓ Checkpoint ${r.cp.date} · $${formatCents(r.cp.balance)}`;
+  const actions = document.createElement("span");
+  actions.className = "cp-actions";
+  if (r.changes.length) {
+    const accept = button("save", "Accept these changes", () => acceptCheckpoint(r.cp).catch(fail));
+    actions.append(accept);
+  }
+  actions.append(button("cancel", "Remove checkpoint", () => removeCheckpoint(r.cp).catch(fail)));
+  line.append(label, actions);
+  td.append(line);
+  if (r.changes.length) {
+    const list = document.createElement("ul");
+    list.className = "cp-changes";
+    for (const c of r.changes) {
+      const li = document.createElement("li");
+      li.textContent = c;
+      list.append(li);
+    }
+    td.append(list);
+  }
+  tr.append(td);
+  return tr;
+}
+
+// The checkpoints an edit would reach into: any that cover the entry as it was or as it would be.
+function checkpointsTouched(...versions) {
+  return checkpoints.filter((cp) => versions.some((v) => v && covers(cp, v)));
+}
+
+function confirmCheckpoint(touched, what) {
+  if (!touched.length) return true;
+  const cp = touched[touched.length - 1];
+  return confirm(
+    `${what} is on or before the checkpoint at ${cp.date} ($${formatCents(cp.balance)}). ` +
+      "The checkpoint will list it as a change. Go ahead?"
+  );
 }
 
 // The last entry dated today or earlier; with none, the first entry.
@@ -566,6 +736,8 @@ async function addEntry() {
   };
   const entry = readRow(inputs);
   if (!validate(entry, inputs)) return;
+  // A new entry goes after every entry on its date, so it lands under a checkpoint only if dated before it.
+  if (!confirmCheckpoint(checkpointsTouched({ date: entry.date, seq: Infinity }), "This new entry")) return;
 
   const id = newId();
   await putEntry({ id, seq: nextSeq(), ...entry });
@@ -605,17 +777,26 @@ async function saveEdit(tr) {
   if (!validate(updated, inputs)) return;
 
   const old = entries.find((e) => e.id === tr.dataset.id);
-  if (old) await putEntry({ id: old.id, seq: old.seq, ...updated });
+  if (!old) return;
+  const moneyChanged = old.date !== updated.date || old.debit !== updated.debit || old.credit !== updated.credit;
+  if (moneyChanged && !confirmCheckpoint(checkpointsTouched(old, { date: updated.date, seq: old.seq }), "This change"))
+    return;
+  await putEntry({ id: old.id, seq: old.seq, ...updated });
   editingId = null;
   render();
 }
 
 async function deleteEntries(list) {
   if (!list.length) return;
+  const touched = checkpointsTouched(...list);
   const question =
-    list.length === 1
+    (list.length === 1
       ? `Delete "${list[0].description}" on ${list[0].date}?`
-      : `Delete these ${list.length} transactions?`;
+      : `Delete these ${list.length} transactions?`) +
+    (touched.length
+      ? `\n\n${list.length === 1 ? "It is" : "Some are"} on or before the checkpoint at ` +
+        `${touched[touched.length - 1].date}, which will list ${list.length === 1 ? "it" : "them"} as deleted.`
+      : "");
   if (!confirm(question)) return;
   const ids = new Set(list.map((e) => e.id));
   await write((store) => ids.forEach((id) => store.delete(id)));
@@ -698,6 +879,7 @@ function openRowMenu(list, x, y) {
     divider(),
     item(many ? `Delete ${list.length} transactions` : "Delete", () => deleteEntries(list).catch(fail), "danger"),
     divider(),
+    item("Checkpoint here", () => addCheckpoint(list[0]).catch(fail), many ? "disabled" : ""),
     markAs
   );
 
@@ -756,7 +938,7 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 $("edit-title").addEventListener("click", startTitleEdit);
 
 loadEntries()
-  .then(loadTitle)
+  .then(loadSettings)
   .then(() => {
     render();
     // Open with the highlighted entry as near the middle of the register as it can go.

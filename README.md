@@ -13,6 +13,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 - Double-click a row to edit it. Right-click a row to duplicate it, delete it or mark it.
 - Quick entry: Description and Notes suggest anything used twice or more, and picking a description fills in its last amount and notes.
 - Click, drag, Shift-click or Ctrl/⌘-click to highlight several rows, then act on them all from the right-click menu.
+- Checkpoints: right-click a balanced row and choose Checkpoint here. Any later change on or before it asks first, and the checkpoint lists exactly what changed.
 - The title is editable (click the pencil), and the browser tab shows it.
 
 ## Your data

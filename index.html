@@ -11,7 +11,7 @@
     <h1><span id="title-text">Checking</span> <button type="button" id="edit-title" class="pencil" title="Edit title" aria-label="Edit title">&#9998;</button></h1>
     <dl class="totals">
       <div><dt>Current Balance</dt><dd id="current-balance" class="num">$0.00</dd></div>
-      <div><dt>Future Balance</dt><dd id="future-balance" class="num">$0.00</dd></div>
+      <div class="future-total"><dt>Future Balance</dt><dd id="future-balance" class="num">$0.00</dd></div>
     </dl>
   </header>
 
@@ -50,6 +50,7 @@
 
   <footer class="statusbar">
     <span id="status-text"></span>
+    <span id="status-checkpoint" hidden></span>
   </footer>
 
   <ul id="row-menu" class="menu" role="menu" hidden></ul>

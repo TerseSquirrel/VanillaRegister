@@ -34,6 +34,7 @@ h1 {
 /* Same size and weight as the page title (h1). */
 .totals {
   display: flex;
+  align-items: baseline;
   gap: 2rem;
   margin: 0;
   font-size: 1.4rem;
@@ -52,6 +53,10 @@ h1 {
 
 .totals dd {
   margin: 0;
+}
+
+.totals .future-total {
+  font-size: 1rem;
 }
 
 /* The register is as tall as its rows, up to the space left in the window; past that it scrolls on its own.
@@ -106,7 +111,7 @@ tbody tr {
   scroll-margin-bottom: 3rem;
 }
 
-tbody tr:nth-child(even) {
+tbody tr.alt {
   background: #eceae4;
 }
 
@@ -373,4 +378,63 @@ td.actions button + button {
 
 td.actions .icon-btn + .icon-btn {
   margin-left: 0.25rem;
+}
+
+/* ── Checkpoints ──────────────────────────────────────────────────────────── */
+
+tbody tr.checkpoint td {
+  padding: 0.25rem 0.5rem;
+  background: #e6efe3;
+  border-bottom: 2px solid #8fb58a;
+  color: #2f5d2c;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+tbody tr.checkpoint.drift td {
+  background: #f6e1dd;
+  border-bottom-color: #c9766b;
+  color: #8a2b20;
+}
+
+tbody tr.checkpoint {
+  cursor: default;
+}
+
+.cp-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.cp-actions .icon-btn {
+  width: 1.6rem;
+  height: 1.4rem;
+}
+
+.cp-actions .icon-btn + .icon-btn {
+  margin-left: 0.25rem;
+}
+
+.cp-changes {
+  margin: 0.25rem 0 0.15rem;
+  padding-left: 1.3rem;
+  font-weight: 400;
+}
+
+/* A row added or changed under a checkpoint since it was set. */
+tbody tr.cp-changed td:nth-child(2) {
+  text-decoration: underline wavy #c9766b;
+  text-underline-offset: 3px;
+}
+
+tbody tr.cp-changed td:first-child {
+  box-shadow: inset 4px 0 0 #c9766b;
+}
+
+#status-checkpoint {
+  margin-left: 1.25rem;
+  color: #8a2b20;
+  font-weight: 600;
 }

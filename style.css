@@ -59,6 +59,111 @@ h1 {
   font-size: 1rem;
 }
 
+.totals-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+/* The settings gear sits just right of Future Balance, quieter than the edit buttons. */
+#settings {
+  border-color: transparent;
+  background: none;
+  color: #777;
+}
+
+#settings:hover {
+  border-color: #c9c5bc;
+  background: #f7f6f2;
+  color: #333;
+}
+
+#settings svg {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+#settings svg .solid {
+  fill: currentColor;
+  stroke: none;
+}
+
+/* ── About ────────────────────────────────────────────────────────────────── */
+
+/* Styled like the register: a header bar like the column headings, striped rows, a footer like the status bar. */
+#about {
+  min-width: 24rem;
+  padding: 0;
+  border: 1px solid #d6d3cc;
+  border-radius: 3px;
+  background: #fbfaf7;
+  color: #333;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+}
+
+#about::backdrop {
+  background: rgba(0, 0, 0, 0.25);
+}
+
+#about h2 {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  text-align: center;
+  font-size: 1.1rem;
+  color: #2e7d32; /* the positive-balance green */
+  background: #e4e1da;
+  box-shadow: inset 0 -2px 0 #b9b4a8;
+}
+
+#about dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  margin: 0;
+}
+
+#about dt,
+#about dd {
+  margin: 0;
+  padding: 0.4rem 0.75rem;
+  border-bottom: 1px solid #d6d3cc;
+}
+
+#about dt {
+  color: #666;
+  font-weight: 600;
+  border-right: 1px solid #d6d3cc;
+}
+
+/* Every other row striped, as in the register. */
+#about dt:nth-of-type(even),
+#about dt:nth-of-type(even) + dd {
+  background: #eceae4;
+}
+
+#about a {
+  color: #2f5f8f;
+}
+
+#about form {
+  padding: 0.4rem 0.75rem;
+  text-align: right;
+  background: #e9e6df;
+}
+
+#about form button {
+  font: inherit;
+  padding: 0.2rem 0.9rem;
+  border: 1px solid #c9c5bc;
+  border-radius: 4px;
+  background: #f7f6f2;
+  color: #444;
+  cursor: pointer;
+}
+
+#about form button:hover {
+  background: #e4e1da;
+}
+
 /* The register is as tall as its rows, up to the space left in the window; past that it scrolls on its own.
    The status bar follows it, so it sits under the last row until the window is full. */
 .scroll {

@@ -20,6 +20,8 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 
 Everything is stored in your browser (IndexedDB) and never leaves it. A first visit starts with a few sample entries you can edit or delete.
 
+To back it up or move it to another browser, use the gear (⚙) next to Future Balance: Export saves everything (transactions, checkpoints and the title) as one JSON file, and Import replaces the register with such a file after asking.
+
 ## Run it locally
 
 Open `index.html` in a browser, or serve the folder with any static file server.

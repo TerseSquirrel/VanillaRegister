@@ -1,7 +1,10 @@
 // Vanilla Register: entries live in IndexedDB, amounts are stored in cents.
 const DB_NAME = "vanilla-register";
 const STORE = "entries";
+const SETTINGS = "settings";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
+const APP_NAME = "Vanilla Register";
+const DEFAULT_TITLE = "Checking";
 
 const $ = (id) => document.getElementById(id);
 
@@ -32,14 +35,18 @@ function request(req) {
 }
 
 function openDb() {
-  const req = indexedDB.open(DB_NAME, 1);
-  req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
+  const req = indexedDB.open(DB_NAME, 2);
+  req.onupgradeneeded = () => {
+    const d = req.result;
+    if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: "id" });
+    if (!d.objectStoreNames.contains(SETTINGS)) d.createObjectStore(SETTINGS); // v2: page title
+  };
   return request(req);
 }
 
-function write(fn) {
-  const tx = db.transaction(STORE, "readwrite");
-  fn(tx.objectStore(STORE));
+function write(fn, storeName = STORE) {
+  const tx = db.transaction(storeName, "readwrite");
+  fn(tx.objectStore(storeName));
   return new Promise((resolve, reject) => {
     tx.oncomplete = resolve;
     tx.onerror = tx.onabort = () => reject(tx.error);
@@ -82,6 +89,54 @@ async function putEntry(entry) {
 async function removeEntry(id) {
   await write((store) => store.delete(id));
   entries = entries.filter((e) => e.id !== id);
+}
+
+// ── Page title ──────────────────────────────────────────────────────────────
+
+let pageTitle = DEFAULT_TITLE;
+
+function showTitle() {
+  $("title-text").textContent = pageTitle;
+  document.title = `${APP_NAME} - ${pageTitle}`;
+}
+
+async function loadTitle() {
+  const saved = await request(db.transaction(SETTINGS).objectStore(SETTINGS).get("title"));
+  if (typeof saved === "string" && saved) pageTitle = saved;
+  showTitle();
+}
+
+function startTitleEdit() {
+  const input = document.createElement("input");
+  input.type = "text";
+  input.id = "title-input";
+  input.value = pageTitle;
+  input.setAttribute("aria-label", "Page title");
+  $("title-text").replaceWith(input);
+  $("edit-title").hidden = true;
+  input.focus();
+  input.select();
+
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    const value = input.value.trim() || DEFAULT_TITLE;
+    const span = document.createElement("span");
+    span.id = "title-text";
+    input.replaceWith(span);
+    $("edit-title").hidden = false;
+    if (save && value !== pageTitle) {
+      pageTitle = value;
+      await write((store) => store.put(value, "title"), SETTINGS);
+    }
+    showTitle();
+  };
+  input.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") finish(true).catch(fail);
+    if (ev.key === "Escape") finish(false).catch(fail);
+  });
+  input.addEventListener("blur", () => finish(true).catch(fail));
 }
 
 function toCents(value) {
@@ -300,4 +355,8 @@ $("in-date").value = todayString();
 // Ask the browser not to clear this data under storage pressure.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
-loadEntries().then(render, fail);
+$("edit-title").addEventListener("click", startTitleEdit);
+
+loadEntries()
+  .then(loadTitle)
+  .then(render, fail);

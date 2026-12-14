@@ -502,7 +502,6 @@ async function importRegister(file) {
 function showTitle() {
   $("title-text").textContent = account ? account.name : "No accounts";
   document.title = account ? `${APP_NAME} - ${account.name}` : APP_NAME;
-  $("edit-title").hidden = !account;
 }
 
 function startTitleEdit() {
@@ -513,7 +512,6 @@ function startTitleEdit() {
   input.value = account.name;
   input.setAttribute("aria-label", "Account name");
   $("account-button").hidden = true;
-  $("edit-title").hidden = true;
   $("account-button").after(input);
   input.focus();
   input.select();
@@ -1636,6 +1634,5 @@ document.addEventListener("click", (ev) => {
 // Ask the browser not to clear this data under storage pressure.
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
-$("edit-title").addEventListener("click", startTitleEdit);
 
 start().catch(fail);

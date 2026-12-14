@@ -4,7 +4,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 
 **Try it:** https://tersesquirrel.com/VanillaRegister/
 
-![Vanilla Register on a first visit](docs/screenshot.png)
+![Vanilla Register](docs/screenshot.png)
 
 ## What it does
 
@@ -20,7 +20,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 
 ## Your data
 
-Everything is stored in your browser (IndexedDB) and never leaves it. Tabs and windows of the same browser stay in step: a change in one shows in the others, and each tab keeps its own account across a refresh. A first visit starts with a Checking account of a few sample entries you can edit or delete.
+Everything is stored in your browser (IndexedDB) and never leaves it. Tabs and windows of the same browser stay in step: a change in one shows in the others, and each tab keeps its own account across a refresh. A first visit starts with no accounts: make one, or import a backup.
 
 To back it up or move it to another browser, use the gear (⚙) next to Future Balance: Export saves every account, with its transactions and checkpoints, as one JSON file. Import reads such a file and asks whether to replace everything or add its accounts beside the ones already here.
 

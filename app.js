@@ -178,56 +178,12 @@ async function migrateLegacy() {
   );
   lastSeq = base + legacy.length;
   localStorage.removeItem(LEGACY_KEY);
-  await write((store) => store.put(true, "seeded"), SETTINGS);
-}
-
-function dateString(d) {
-  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
-}
-
-// Sample entries for a first visit, dated around the current month.
-function sampleEntries() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth();
-  const day = (month, d) => dateString(new Date(y, month, d));
-  const rows = [
-    [day(m, 1), "Initial balance", 0, 314159, "R"],
-    [day(m, 12), "Utilities", 13806, 0, "F"],
-    [day(m, 15), "Paycheck", 0, 161803, "F"],
-    [day(m + 1, 0), "Paycheck", 0, 161803, "F"], // day 0 of next month = last day of this one
-    [day(m + 1, 1), "Rent", 271828, 0, "F"],
-  ];
-  return rows.map(([date, payee, debit, credit, status]) => ({
-    id: newId(),
-    seq: nextSeq(),
-    date,
-    payee,
-    debit,
-    credit,
-    status,
-    category: "",
-    notes: "",
-  }));
-}
-
-// A database that has never been loaded gets one account of sample entries, once. Deleting entries or accounts
-// later does not bring them back, and a database that already holds an account is only marked as seen.
-async function seedFirstVisit() {
-  const seen = await request(db.transaction(SETTINGS).objectStore(SETTINGS).get("seeded"));
-  if (seen) return;
-  if (accounts.length === 0) {
-    const first = await createAccount(DEFAULT_ACCOUNT);
-    const samples = sampleEntries().map((e) => ({ ...e, account: first.id }));
-    await write((store) => samples.forEach((e) => store.put(e)));
-  }
-  await write((store) => store.put(true, "seeded"), SETTINGS);
 }
 
 // ── Accounts ────────────────────────────────────────────────────────────────
 
 let accounts = []; // sorted by name: [{ id, name, created }]
-let account = null; // the account on screen; null once every account is deleted
+let account = null; // the account on screen; null when there are no accounts (a first visit, or all deleted)
 let otherEntries = []; // every other account's entries, in register order: suggestions and autofill draw on them too
 
 function sortAccounts() {
@@ -305,7 +261,6 @@ async function start() {
   accounts = list;
   sortAccounts();
   await migrateLegacy();
-  await seedFirstVisit();
   showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
   showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
   showColumns();
@@ -626,7 +581,6 @@ async function importRegister(file) {
   data.accounts.forEach((a) => tx.objectStore(ACCOUNTS).put(a));
   data.entries.forEach((e) => tx.objectStore(STORE).put(e));
   data.checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).put(cp));
-  tx.objectStore(SETTINGS).put(true, "seeded");
   await finished(tx);
   accounts = how === "replace" ? [...data.accounts] : [...accounts, ...data.accounts];
   sortAccounts();

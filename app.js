@@ -313,6 +313,7 @@ window.addEventListener("resize", sizeNotes);
 
 async function toggleColumn(key) {
   const value = key === "showNotes" ? (showNotes = !showNotes) : (showCategories = !showCategories);
+  render(); // checkpoint rows span the columns showing
   showColumns();
   await write((store) => store.put(value, key), SETTINGS);
 }
@@ -613,6 +614,7 @@ function render() {
 
   setAmount($("current-balance"), current);
   setAmount($("future-balance"), balance);
+  sizeNotes(); // the rows may have brought in a scrollbar, narrowing the table
   refreshSuggestions();
 
   const due = entries.filter((e) => e.date <= today && e.status === "F").length;
@@ -966,7 +968,8 @@ function checkpointRow(r) {
   const tr = document.createElement("tr");
   tr.className = "checkpoint" + (r.changes.length || r.off ? " drift" : "");
   const td = document.createElement("td");
-  td.colSpan = 8;
+  // Span only the columns showing: a span past them adds a phantom column that takes room from Description.
+  td.colSpan = 6 + showCategories + showNotes;
   const line = document.createElement("div");
   line.className = "cp-line";
   const label = document.createElement("span");

@@ -7,7 +7,13 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <h1>Vanilla Register</h1>
+  <header>
+    <h1>Vanilla Register</h1>
+    <dl class="totals">
+      <div><dt>Current Balance</dt><dd id="current-balance" class="num">0.00</dd></div>
+      <div><dt>Future Balance</dt><dd id="future-balance" class="num">0.00</dd></div>
+    </dl>
+  </header>
 
   <div class="scroll">
   <table id="register">
@@ -29,7 +35,7 @@
         <td><input type="text" id="in-desc" placeholder="Description" required></td>
         <td><input type="number" id="in-debit" min="0" step="0.01" placeholder="0.00"></td>
         <td><input type="number" id="in-credit" min="0" step="0.01" placeholder="0.00"></td>
-        <td class="num"><button type="button" id="add">Add</button></td>
+        <td class="actions"><button type="button" id="add">Add</button></td>
         <td>
           <select id="in-status">
             <option value=""></option>

@@ -353,7 +353,7 @@ async function openAccountMenu() {
 // ── Transfers ───────────────────────────────────────────────────────────────
 // An entry with the category Transfer names another account as its payee. Saving it writes a twin into that
 // account with the amount on the other side; each records the other in "transfer" (the twin's entry id) and
-// "transferAccount". Edits and deletes on either side reach the twin; the twin keeps its own status.
+// "transferAccount". Edits (date, amount, status, notes) and deletes on either side reach the twin.
 
 const TRANSFER = "Transfer";
 
@@ -402,7 +402,7 @@ async function saveEntry(entry, old = null) {
       payee: account.name,
       debit: linked.credit,
       credit: linked.debit,
-      status: keep ? oldTwin.status : DEFAULT_STATUS,
+      status: linked.status,
       category: TRANSFER,
       notes: linked.notes,
       transfer: linked.id,
@@ -1550,10 +1550,13 @@ function deleteEntry(entry) {
   return deleteEntries([entry]);
 }
 
+// A transfer's twin takes the same status.
 async function setStatus(list, status) {
   const changed = list.filter((e) => e.status !== status).map((e) => ({ ...e, status }));
-  await write((store) => changed.forEach((e) => store.put(e)));
-  for (const e of changed) entries[entries.findIndex((x) => x.id === e.id)] = e;
+  const twinIds = new Set(changed.filter((e) => e.transfer).map((e) => e.transfer));
+  const twins = otherEntries.filter((e) => twinIds.has(e.id) && e.status !== status).map((e) => ({ ...e, status }));
+  await write((store) => [...changed, ...twins].forEach((e) => store.put(e)));
+  [...changed, ...twins].forEach(rememberEntry);
   render();
 }
 

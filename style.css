@@ -21,10 +21,13 @@ h1 {
   margin: 0;
 }
 
+/* Same size and weight as the page title (h1). */
 .totals {
   display: flex;
-  gap: 1.5rem;
+  gap: 2rem;
   margin: 0;
+  font-size: 1.4rem;
+  font-weight: 600;
 }
 
 .totals div {
@@ -39,8 +42,6 @@ h1 {
 
 .totals dd {
   margin: 0;
-  font-size: 1.35rem;
-  font-weight: 800;
 }
 
 .scroll {

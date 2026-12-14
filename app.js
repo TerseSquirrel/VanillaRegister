@@ -253,15 +253,40 @@ function statusCell(value) {
   return td;
 }
 
-function button(label, onClick) {
+// Line icons, drawn in the button's text colour.
+const ICONS = {
+  add: '<path d="M12 5v14M5 12h14"/>',
+  save: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  cancel: '<path d="M6 6l12 12M18 6L6 18"/>',
+  delete: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-12M9 7V4h6v3"/>',
+};
+
+function setIcon(b, icon, label) {
+  b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg>`;
+  b.className = `icon-btn ${icon}`;
+  b.title = label;
+  b.setAttribute("aria-label", label);
+}
+
+function button(icon, label, onClick) {
   const b = document.createElement("button");
   b.type = "button";
-  b.textContent = label;
+  setIcon(b, icon, label);
   b.addEventListener("click", (ev) => {
     ev.stopPropagation();
     onClick();
   });
   return b;
+}
+
+// An entry is a debit or a credit, never both: typing an amount in one clears the other.
+function pairAmounts(debit, credit) {
+  debit.addEventListener("input", () => {
+    if (debit.value) credit.value = "";
+  });
+  credit.addEventListener("input", () => {
+    if (credit.value) debit.value = "";
+  });
 }
 
 function signClass(cents) {
@@ -296,15 +321,18 @@ function render() {
       const actions = document.createElement("td");
       actions.className = "actions";
       actions.append(
-        button("Save", () => saveEdit(tr).catch(fail)),
-        button("Cancel", cancelEdit),
-        button("Delete", () => deleteEntry(e).catch(fail))
+        button("save", "Save", () => saveEdit(tr).catch(fail)),
+        button("cancel", "Cancel", cancelEdit),
+        button("delete", "Delete", () => deleteEntry(e).catch(fail))
       );
+      const debitCell = inputCell("number", centsToInput(e.debit), { min: "0", step: "0.01", placeholder: "0.00" });
+      const creditCell = inputCell("number", centsToInput(e.credit), { min: "0", step: "0.01", placeholder: "0.00" });
+      pairAmounts(debitCell.firstChild, creditCell.firstChild);
       tr.append(
         inputCell("date", e.date),
         inputCell("text", e.description),
-        inputCell("number", centsToInput(e.debit), { min: "0", step: "0.01", placeholder: "0.00" }),
-        inputCell("number", centsToInput(e.credit), { min: "0", step: "0.01", placeholder: "0.00" }),
+        debitCell,
+        creditCell,
         actions,
         statusCell(e.status),
         inputCell("text", e.notes)
@@ -325,6 +353,11 @@ function render() {
         cell(e.notes)
       );
       tr.addEventListener("click", () => selectRow(e.id));
+      tr.addEventListener("contextmenu", (ev) => {
+        ev.preventDefault();
+        selectRow(e.id);
+        openRowMenu(e, ev.clientX, ev.clientY);
+      });
       tr.addEventListener("dblclick", (ev) => startEdit(e.id, ev.target.closest("td")?.cellIndex));
     }
     tbody.append(tr);
@@ -332,6 +365,13 @@ function render() {
 
   setAmount($("current-balance"), current);
   setAmount($("future-balance"), balance);
+
+  const due = entries.filter((e) => e.date <= today && e.status === "F").length;
+  const bar = $("status-text");
+  bar.textContent = due
+    ? `${due} unreconciled past transaction${due === 1 ? "" : "s"}`
+    : "All past transactions reconciled";
+  bar.classList.toggle("has-due", due > 0);
 
   if (!entries.some((e) => e.id === selectedId)) selectedId = defaultSelection(today);
   showSelection(false);
@@ -390,6 +430,10 @@ function validate(entry, inputs) {
   }
   if (!entry.description) {
     inputs.desc.focus();
+    return false;
+  }
+  if (entry.debit && entry.credit) {
+    inputs.credit.focus();
     return false;
   }
   return true;
@@ -452,6 +496,88 @@ async function deleteEntry(entry) {
   render();
 }
 
+async function setStatus(entry, status) {
+  await putEntry({ ...entry, status });
+  render();
+}
+
+// Copy an entry into the new-entry row: today's date and status F, not saved until Add.
+function duplicateEntry(entry) {
+  $("in-date").value = todayString();
+  $("in-desc").value = entry.description;
+  $("in-debit").value = centsToInput(entry.debit);
+  $("in-credit").value = centsToInput(entry.credit);
+  $("in-status").value = DEFAULT_STATUS;
+  $("in-notes").value = entry.notes;
+  $("in-desc").focus();
+  $("in-desc").select();
+}
+
+// ── Right-click menu on a row ───────────────────────────────────────────────
+
+function closeRowMenu() {
+  $("row-menu").hidden = true;
+}
+
+function openRowMenu(entry, x, y) {
+  const menu = $("row-menu");
+  const item = (label, action, extra = "") => {
+    const li = document.createElement("li");
+    li.className = "item " + extra;
+    li.textContent = label;
+    li.setAttribute("role", "menuitem");
+    li.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      closeRowMenu();
+      action();
+    });
+    return li;
+  };
+  const divider = () => {
+    const li = document.createElement("li");
+    li.className = "divider";
+    li.setAttribute("role", "separator");
+    return li;
+  };
+
+  const markAs = document.createElement("li");
+  markAs.className = "item has-sub";
+  markAs.textContent = "Mark as";
+  markAs.setAttribute("role", "menuitem");
+  markAs.setAttribute("aria-haspopup", "true");
+  const sub = document.createElement("ul");
+  sub.className = "submenu";
+  sub.setAttribute("role", "menu");
+  sub.append(
+    item("Reconciled", () => setStatus(entry, "R").catch(fail), entry.status === "R" ? "current" : ""),
+    item("Follow Up", () => setStatus(entry, "F").catch(fail), entry.status === "F" ? "current" : "")
+  );
+  markAs.append(sub);
+
+  menu.replaceChildren(
+    item("Duplicate", () => duplicateEntry(entry)),
+    divider(),
+    item("Delete", () => deleteEntry(entry).catch(fail), "danger"),
+    divider(),
+    markAs
+  );
+
+  // Keep the menu, and its flyout, inside the window.
+  menu.hidden = false;
+  const w = menu.offsetWidth;
+  const h = menu.offsetHeight;
+  menu.style.left = Math.min(x, innerWidth - w - 4) + "px";
+  menu.style.top = Math.min(y, innerHeight - h - 4) + "px";
+  menu.classList.toggle("flip", x + w * 2 > innerWidth);
+}
+
+document.addEventListener("click", closeRowMenu);
+document.addEventListener("contextmenu", (ev) => {
+  if (!ev.target.closest("#entries tr:not(.editing)")) closeRowMenu();
+});
+window.addEventListener("blur", closeRowMenu);
+window.addEventListener("resize", closeRowMenu);
+
 function fail(err) {
   console.error(err);
   alert("Vanilla Register could not reach browser storage: " + (err && err.message ? err.message : err));
@@ -459,6 +585,10 @@ function fail(err) {
 
 // Arrow keys move the highlight and Enter edits it, unless the keys are going to a field.
 document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape" && !$("row-menu").hidden) {
+    closeRowMenu();
+    return;
+  }
   if (editingId || ev.target.closest("input, select, textarea, button")) return;
   if (ev.key === "ArrowDown") moveSelection(1);
   else if (ev.key === "ArrowUp") moveSelection(-1);
@@ -467,6 +597,9 @@ document.addEventListener("keydown", (ev) => {
   ev.preventDefault();
 });
 
+setIcon($("add"), "add", "Add");
+pairAmounts($("in-debit"), $("in-credit"));
+document.querySelector(".scroll").addEventListener("scroll", closeRowMenu);
 $("add").addEventListener("click", () => addEntry().catch(fail));
 $("new-entry").addEventListener("keydown", (ev) => {
   if (ev.key === "Enter") addEntry().catch(fail);

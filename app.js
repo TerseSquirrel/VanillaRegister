@@ -1594,8 +1594,7 @@ function duplicateEntry(entry, { nextMonth: ahead = false } = {}) {
   $("in-status").value = ahead ? DEFAULT_STATUS : entry.status;
   $("in-notes").value = entry.notes;
   $("in-category").value = entry.category ?? "";
-  $("in-payee").focus();
-  $("in-payee").select();
+  $("in-date").focus(); // the date is what usually changes on a copy
 }
 
 // ── Right-click menu on a row ───────────────────────────────────────────────

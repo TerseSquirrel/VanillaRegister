@@ -1120,3 +1120,29 @@ tbody tr.cp-changed td:first-child {
   white-space: nowrap;
   font-size: 0.82rem;
 }
+
+/* ── Google Drive sync ────────────────────────────────────────────────────── */
+
+#status-sync {
+  float: right;
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #666;
+}
+
+#status-sync.action {
+  color: #2f5f8f;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+#sync-dialog p {
+  padding-bottom: 0.75rem;
+}
+
+#sync-dialog button[hidden] {
+  display: none;
+}

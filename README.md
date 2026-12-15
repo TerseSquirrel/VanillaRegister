@@ -30,9 +30,11 @@ On a phone (under 700px wide) the register is a list of cards: tap one to edit i
 
 ## Your data
 
-Everything is stored in your browser (IndexedDB) and never leaves it. A first visit starts with no accounts: make one, or import a backup.
+Everything is stored in your browser (IndexedDB) and leaves it only if you turn on Google Drive Sync. A first visit starts with no accounts: make one, or import a backup.
 
 Tabs and windows of the same browser stay in step: a change in one shows in the others, and each tab keeps its own account across a refresh.
+
+**Google Drive Sync** (gear menu) keeps every device in step through a hidden folder in your own Google Drive: changes go up a few seconds after you make them and come down when you return to the page, or within 30 seconds while it is open. A change made on two devices at once keeps both, record by record. Setting up the Google side: [docs/google-drive-setup.md](docs/google-drive-setup.md).
 
 To back up, or move to another browser, use the gear (⚙): **Export** saves every account, with its transactions and checkpoints, as one JSON file named with the date and time. **Import** reads such a file and asks whether to replace everything or add its accounts beside the ones already here.
 

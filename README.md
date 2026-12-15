@@ -18,7 +18,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 **Rows**
 
 - Double-click a row to edit it. Click, drag, Shift-click or Ctrl/⌘-click to highlight several.
-- Right-click to copy (text or CSV), duplicate, move within its date (or Alt+↑/↓), move to another account, delete or mark reconciled.
+- Right-click to copy (text or CSV), duplicate (today, or the same day next month), move within its date (or Alt+↑/↓), move to another account, delete or mark reconciled.
 - Checkpoints: right-click a balanced row and choose Checkpoint here. Any later change on or before it asks first, and the checkpoint lists exactly what changed.
 
 **Accounts and transfers**

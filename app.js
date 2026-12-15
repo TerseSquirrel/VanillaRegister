@@ -1481,7 +1481,7 @@ async function addEntry() {
   const id = newId();
   await saveEntry({ id, seq: nextSeq(), account: account.id, ...entry });
   selectOnly(id);
-  resetNewEntry(false);
+  resetNewEntry(); // back to today's date for the next entry
   inputs.payee.focus();
   render();
 }
@@ -1576,16 +1576,25 @@ async function setStatus(list, status) {
 }
 
 // Copy an entry into the new-entry row: today's date and status F, not saved until Add.
-function duplicateEntry(entry) {
-  $("in-date").value = todayString();
+// The same day of the next month; a day the next month lacks becomes its last day (Jan 31 -> Feb 28).
+function nextMonth(date) {
+  const [y, m, d] = date.split("-").map(Number);
+  const last = new Date(y, m + 1, 0).getDate(); // day 0 of the month after next = last day of next month
+  const next = new Date(y, m, Math.min(d, last));
+  return [next.getFullYear(), String(next.getMonth() + 1).padStart(2, "0"), String(next.getDate()).padStart(2, "0")].join("-");
+}
+
+// Copy an entry into the new-entry row, not saved until Add: dated today with the same status, or with
+// nextMonth, a month after the original and Future (a payment that has not happened yet).
+function duplicateEntry(entry, { nextMonth: ahead = false } = {}) {
+  $("in-date").value = ahead ? nextMonth(entry.date) : todayString();
   $("in-payee").value = entry.payee;
   $("in-debit").value = centsToInput(entry.debit);
   $("in-credit").value = centsToInput(entry.credit);
-  $("in-status").value = DEFAULT_STATUS;
+  $("in-status").value = ahead ? DEFAULT_STATUS : entry.status;
   $("in-notes").value = entry.notes;
   $("in-category").value = entry.category ?? "";
-  $("in-payee").focus();
-  $("in-payee").select();
+  $("in-date").focus(); // the date is what usually changes on a copy
 }
 
 // ── Right-click menu on a row ───────────────────────────────────────────────
@@ -1660,6 +1669,7 @@ function openRowMenu(list, x, y) {
   menu.replaceChildren(
     copy,
     item("Duplicate", () => duplicateEntry(list[0]), many ? "disabled" : ""),
+    item("Duplicate (Next Month)", () => duplicateEntry(list[0], { nextMonth: true }), many ? "disabled" : ""),
     item("Move up", () => moveEntry(list[0], -1).catch(fail), many || !sameDateNeighbor(list[0], -1) ? "disabled" : ""),
     item("Move down", () => moveEntry(list[0], 1).catch(fail), many || !sameDateNeighbor(list[0], 1) ? "disabled" : ""),
     divider(),

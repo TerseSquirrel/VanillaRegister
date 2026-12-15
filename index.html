@@ -99,6 +99,42 @@
     <form method="dialog"><button type="submit" autofocus>Close</button></form>
   </dialog>
 
+  <!-- Phones: add button, the bar for picking several cards, and the add/edit sheet. -->
+  <button type="button" id="fab" aria-label="New transaction" title="New transaction">+</button>
+  <div id="select-bar" hidden>
+    <span id="select-count"></span>
+    <button type="button" id="select-actions">Actions</button>
+    <button type="button" id="select-done">Done</button>
+  </div>
+  <dialog id="sheet" aria-labelledby="sheet-title">
+    <form id="sheet-form">
+      <div class="grip" aria-hidden="true"></div>
+      <h2 id="sheet-title" tabindex="-1" autofocus>New transaction</h2>
+      <label class="field">Payee<input type="text" id="sh-payee" list="payee-list" autocomplete="off"></label>
+      <div class="pair">
+        <label class="field">Date<input type="date" id="sh-date"></label>
+        <label class="field">Amount<input type="number" id="sh-amount" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></label>
+      </div>
+      <div class="pair">
+        <div class="field">Type<div class="seg" id="sh-type"><button type="button" value="debit">Debit</button><button type="button" value="credit">Credit</button></div></div>
+        <div class="field">Status<div class="seg" id="sh-status"><button type="button" value="R">R</button><button type="button" value="F">F</button></div></div>
+      </div>
+      <label class="field category">Category<input type="text" id="sh-category" list="category-list" autocomplete="off"></label>
+      <label class="field notes">Notes<input type="text" id="sh-notes" list="notes-list" autocomplete="off"></label>
+      <div class="sheet-buttons">
+        <button type="button" id="sh-cancel">Cancel</button>
+        <button type="submit" class="primary">Save</button>
+      </div>
+      <div id="sh-actions">
+        <button type="button" id="sh-duplicate">Duplicate</button>
+        <button type="button" id="sh-next-month">Next month</button>
+        <button type="button" id="sh-move">Move</button>
+        <button type="button" id="sh-delete" class="danger">Delete</button>
+      </div>
+      <div id="sh-move-list" hidden></div>
+    </form>
+  </dialog>
+
   <!-- Suggestions for quick entry: payees and notes used two or more times, every category used. -->
   <datalist id="payee-list"></datalist>
   <datalist id="notes-list"></datalist>

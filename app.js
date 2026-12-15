@@ -818,7 +818,8 @@ function autofillFrom(payee, debit, credit, notes, category, excludeId = null) {
     category.value = TRANSFER;
     category.dispatchEvent(new Event("input")); // the payee field now suggests accounts
   }
-  const match = (e) => e.id !== excludeId && (e.payee ?? "").trim().toLowerCase() === key;
+  const skip = typeof excludeId === "function" ? excludeId() : excludeId;
+  const match = (e) => e.id !== skip && (e.payee ?? "").trim().toLowerCase() === key;
   const last = entries.findLast(match) ?? otherEntries.findLast(match);
   if (!last) return;
   if (!debit.value && !credit.value) {
@@ -877,7 +878,14 @@ function render() {
   }
   for (const r of dividersAfter.get(-1) ?? []) tbody.append(checkpointRow(r));
 
+  const mobile = isMobile();
+  let month = "";
   entries.forEach((e, index) => {
+    // On a phone the cards are grouped under month headings, so each card shows a short date.
+    if (mobile && e.date.slice(0, 7) !== month) {
+      month = e.date.slice(0, 7);
+      tbody.append(monthRow(e.date));
+    }
     balance += e.credit - e.debit;
     if (e.date <= today) current = balance;
 
@@ -930,17 +938,18 @@ function render() {
     } else {
       tr.title = "Double-click to edit";
       tr.append(
-        cell(e.date),
-        cell(e.payee),
+        cell(mobile ? shortDate(e.date) : e.date, "date"),
+        cell(e.payee, "payee" + (e.transfer ? " transfer" : "")),
         cell(e.category ?? "", "category"),
-        cell(e.debit ? formatCents(e.debit) : "", "num"),
-        cell(e.credit ? formatCents(e.credit) : "", "num"),
-        cell(formatCents(balance), "num " + signClass(balance)),
+        cell(e.debit ? formatCents(e.debit) : "", "num debit"),
+        cell(e.credit ? formatCents(e.credit) : "", "num credit"),
+        cell(formatCents(balance), "num balance " + signClass(balance)),
         cell(e.status, "status"),
         cell(e.notes, "notes")
       );
+      wireTouch(tr, e);
       tr.addEventListener("mousedown", (ev) => {
-        if (ev.button !== 0) return;
+        if (ev.button !== 0 || isMobile()) return;
         selectRow(e.id, ev);
         // Dragging from here highlights every row between this one and the row under the pointer.
         drag = { anchor: e.id, base: ev.ctrlKey || ev.metaKey ? new Set(selectedIds) : null };
@@ -950,11 +959,14 @@ function render() {
       });
       tr.addEventListener("contextmenu", (ev) => {
         ev.preventDefault();
+        if (isMobile()) return startSelecting(e.id); // a long press on a phone
         // Right-click inside the highlight keeps it; anywhere else highlights just this row.
         if (!selectedIds.has(e.id)) selectRow(e.id);
         openRowMenu(selectedEntries(), ev.clientX, ev.clientY);
       });
-      tr.addEventListener("dblclick", (ev) => startEdit(e.id, ev.target.closest("td")?.cellIndex));
+      tr.addEventListener("dblclick", (ev) => {
+        if (!isMobile()) startEdit(e.id, ev.target.closest("td")?.cellIndex);
+      });
     }
     tbody.append(tr);
     for (const r of dividersAfter.get(index) ?? []) tbody.append(checkpointRow(r));
@@ -984,6 +996,7 @@ function render() {
   if (!entries.some((e) => e.id === selectedId)) selectedId = null;
   if (!selectedId || !selectedIds.size) selectOnly(selectedId ?? defaultSelection(today));
   showSelection(false);
+  showSelectBar();
 
   queueMicrotask(reloadIfIdle); // a change from another tab that waited for an edit to end
   const editing = tbody.querySelector("tr.editing");
@@ -1376,8 +1389,9 @@ function selectRange(toId) {
 }
 
 function showSelection(scroll) {
+  const show = !isMobile() || selecting; // a phone highlights rows only while picking several
   for (const tr of $("entries").rows) {
-    tr.classList.toggle("selected", selectedIds.has(tr.dataset.id));
+    tr.classList.toggle("selected", show && selectedIds.has(tr.dataset.id));
     if (scroll && tr.dataset.id === selectedId) tr.scrollIntoView({ block: "nearest" });
   }
 }
@@ -1463,6 +1477,19 @@ function validate(entry, inputs) {
   return true;
 }
 
+// Save a new entry from a set of fields (the new-entry row, or the phone's sheet). True once saved.
+async function addFrom(inputs) {
+  const entry = readRow(inputs);
+  if (!validate(entry, inputs)) return false;
+  // A new entry goes after every entry on its date, so it lands under a checkpoint only if dated before it.
+  if (!confirmCheckpoint(checkpointsTouched({ date: entry.date, seq: Infinity }), "This new entry")) return false;
+
+  const id = newId();
+  await saveEntry({ id, seq: nextSeq(), account: account.id, ...entry });
+  selectOnly(id);
+  return true;
+}
+
 async function addEntry() {
   const inputs = {
     date: $("in-date"),
@@ -1473,14 +1500,7 @@ async function addEntry() {
     status: $("in-status"),
     notes: $("in-notes"),
   };
-  const entry = readRow(inputs);
-  if (!validate(entry, inputs)) return;
-  // A new entry goes after every entry on its date, so it lands under a checkpoint only if dated before it.
-  if (!confirmCheckpoint(checkpointsTouched({ date: entry.date, seq: Infinity }), "This new entry")) return;
-
-  const id = newId();
-  await saveEntry({ id, seq: nextSeq(), account: account.id, ...entry });
-  selectOnly(id);
+  if (!(await addFrom(inputs))) return;
   resetNewEntry(); // back to today's date for the next entry
   inputs.payee.focus();
   render();
@@ -1511,19 +1531,25 @@ async function saveEdit(tr) {
   const [date, payee, category, debit, credit, , status, notes] = [...tr.cells].map((td) =>
     td.querySelector("input, select")
   );
-  const inputs = { date, payee, category, debit, credit, status, notes };
-  const updated = readRow(inputs);
-  if (!validate(updated, inputs)) return;
-
-  const old = entries.find((e) => e.id === tr.dataset.id);
-  if (!old) return;
-  const moneyChanged = old.date !== updated.date || old.debit !== updated.debit || old.credit !== updated.credit;
-  if (moneyChanged && !confirmCheckpoint(checkpointsTouched(old, { date: updated.date, seq: old.seq }), "This change"))
-    return;
-  if (old.transfer && !isTransferCategory(updated.category) && !confirm(`This is no longer a transfer.${twinNote([old])}`)) return;
-  await saveEntry({ id: old.id, seq: old.seq, account: old.account, ...updated }, old);
+  if (!(await updateFrom(tr.dataset.id, { date, payee, category, debit, credit, status, notes }))) return;
   editingId = null;
   render();
+}
+
+// Save changes to an entry from a set of fields (the row being edited, or the phone's sheet). True once saved.
+async function updateFrom(id, inputs) {
+  const updated = readRow(inputs);
+  if (!validate(updated, inputs)) return false;
+
+  const old = entries.find((e) => e.id === id);
+  if (!old) return false;
+  const moneyChanged = old.date !== updated.date || old.debit !== updated.debit || old.credit !== updated.credit;
+  if (moneyChanged && !confirmCheckpoint(checkpointsTouched(old, { date: updated.date, seq: old.seq }), "This change"))
+    return false;
+  if (old.transfer && !isTransferCategory(updated.category) && !confirm(`This is no longer a transfer.${twinNote([old])}`))
+    return false;
+  await saveEntry({ id: old.id, seq: old.seq, account: old.account, ...updated }, old);
+  return true;
 }
 
 async function deleteEntries(list) {
@@ -1587,15 +1613,238 @@ function nextMonth(date) {
 // Copy an entry into the new-entry row, not saved until Add: dated today with the same status, or with
 // nextMonth, a month after the original and Future (a payment that has not happened yet).
 function duplicateEntry(entry, { nextMonth: ahead = false } = {}) {
-  $("in-date").value = ahead ? nextMonth(entry.date) : todayString();
-  $("in-payee").value = entry.payee;
-  $("in-debit").value = centsToInput(entry.debit);
-  $("in-credit").value = centsToInput(entry.credit);
-  $("in-status").value = ahead ? DEFAULT_STATUS : entry.status;
-  $("in-notes").value = entry.notes;
-  $("in-category").value = entry.category ?? "";
+  const copy = {
+    ...entry,
+    date: ahead ? nextMonth(entry.date) : todayString(),
+    status: ahead ? DEFAULT_STATUS : entry.status,
+  };
+  if (isMobile()) return openSheet(null, copy, "sh-date");
+  $("in-date").value = copy.date;
+  $("in-payee").value = copy.payee;
+  $("in-debit").value = centsToInput(copy.debit);
+  $("in-credit").value = centsToInput(copy.credit);
+  $("in-status").value = copy.status;
+  $("in-notes").value = copy.notes;
+  $("in-category").value = copy.category ?? "";
   $("in-date").focus(); // the date is what usually changes on a copy
 }
+
+// ── Phones ──────────────────────────────────────────────────────────────────
+// Under 700px wide the register is a list of cards (style.css). A tap opens a card in a sheet to edit,
+// a tap on its status chip flips F and R, + adds an entry, and a long press starts picking several cards.
+
+const mobileQuery = matchMedia("(max-width: 700px)");
+function isMobile() {
+  return mobileQuery.matches;
+}
+
+function shortDate(date) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+function monthRow(date) {
+  const [y, m] = date.split("-").map(Number);
+  const tr = document.createElement("tr");
+  tr.className = "month";
+  const td = document.createElement("td");
+  td.colSpan = 6 + showCategories + showNotes;
+  td.textContent = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  tr.append(td);
+  return tr;
+}
+
+// Picking several cards: a long press starts it, taps add or remove cards, Done or an action ends it.
+let selecting = false;
+let longPressAt = 0;
+let pressTimer = null;
+
+function startSelecting(id) {
+  longPressAt = Date.now();
+  if (!selecting) {
+    selecting = true;
+    selectOnly(id);
+  } else {
+    selectedIds.add(id);
+    selectedId = id;
+  }
+  showSelection(false);
+  showSelectBar();
+}
+
+function stopSelecting() {
+  selecting = false;
+  selectOnly(selectedId);
+  showSelection(false);
+  showSelectBar();
+}
+
+function toggleSelected(id) {
+  if (selectedIds.has(id)) selectedIds.delete(id);
+  else selectedIds.add(id);
+  if (!selectedIds.size) return stopSelecting();
+  selectedId = selectedIds.has(id) ? id : [...selectedIds].pop();
+  showSelection(false);
+  showSelectBar();
+}
+
+function showSelectBar() {
+  document.body.classList.toggle("selecting", selecting);
+  $("select-bar").hidden = !selecting;
+  $("select-count").textContent = `${selectedIds.size} selected`;
+}
+
+function wireTouch(tr, e) {
+  tr.addEventListener(
+    "touchstart",
+    () => {
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(() => startSelecting(e.id), 500);
+    },
+    { passive: true }
+  );
+  for (const type of ["touchend", "touchmove", "touchcancel"])
+    tr.addEventListener(type, () => clearTimeout(pressTimer), { passive: true });
+  tr.addEventListener("click", (ev) => {
+    if (!isMobile() || Date.now() - longPressAt < 800) return; // the tap that ended a long press
+    if (selecting) return toggleSelected(e.id);
+    if (ev.target.closest("td.status")) return setStatus([e], e.status === "F" ? "R" : "F").catch(fail);
+    openSheet(e);
+  });
+}
+
+// The sheet: one form for adding and editing on a phone. One Amount with a Debit/Credit switch stands in for
+// the two columns; sheetDebit and sheetCredit let it share readRow, validate and autofill with the table.
+let sheetEntry = null; // the entry being edited; null when adding
+let sheetType = "debit";
+let sheetStatus = DEFAULT_STATUS;
+
+function setSegment(id, value) {
+  for (const b of $(id).children) b.classList.toggle("on", b.value === value);
+}
+
+function setSheetType(type) {
+  sheetType = type;
+  setSegment("sh-type", type);
+}
+
+function setSheetStatus(status) {
+  sheetStatus = status;
+  setSegment("sh-status", status);
+}
+
+const sheetAmount = (type) => ({
+  get value() {
+    return sheetType === type ? $("sh-amount").value : "";
+  },
+  set value(v) {
+    if (!v) return;
+    $("sh-amount").value = v;
+    setSheetType(type);
+  },
+  focus() {
+    $("sh-amount").focus();
+  },
+});
+const sheetDebit = sheetAmount("debit");
+const sheetCredit = sheetAmount("credit");
+
+function sheetInputs() {
+  return {
+    date: $("sh-date"),
+    payee: $("sh-payee"),
+    category: $("sh-category"),
+    debit: sheetDebit,
+    credit: sheetCredit,
+    status: { value: sheetStatus },
+    notes: $("sh-notes"),
+  };
+}
+
+// entry: the one being edited, or null to add. values: what the fields start with. focusId: the field to type in.
+function openSheet(entry, values = entry, focusId = null) {
+  const sheet = $("sheet");
+  if (sheet.open) sheet.close();
+  closeRowMenu();
+  sheetEntry = entry;
+  $("sheet-title").textContent = entry ? "Edit transaction" : "New transaction";
+  $("sh-date").value = values?.date ?? todayString();
+  $("sh-payee").value = values?.payee ?? "";
+  $("sh-category").value = values?.category ?? "";
+  $("sh-notes").value = values?.notes ?? "";
+  $("sh-amount").value = values?.credit ? centsToInput(values.credit) : values?.debit ? centsToInput(values.debit) : "";
+  setSheetType(values?.credit ? "credit" : "debit");
+  setSheetStatus(values?.status ?? DEFAULT_STATUS);
+  $("sh-category").dispatchEvent(new Event("input")); // a transfer's payee suggests accounts
+  $("sh-actions").hidden = !entry;
+  $("sh-move-list").hidden = true;
+  const others = accounts.filter((a) => a !== account);
+  $("sh-move").disabled = !entry || entry.transfer || !others.length; // transfers stay tied to their twin
+  sheet.showModal();
+  if (focusId) $(focusId).focus();
+}
+
+async function saveSheet() {
+  const inputs = sheetInputs();
+  const saved = sheetEntry ? await updateFrom(sheetEntry.id, inputs) : await addFrom(inputs);
+  if (!saved) return;
+  $("sheet").close();
+  render();
+}
+
+function sheetMoveList() {
+  const list = $("sh-move-list");
+  list.replaceChildren(
+    ...accounts
+      .filter((a) => a !== account)
+      .map((a) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.textContent = a.name;
+        b.addEventListener("click", () => {
+          const e = sheetEntry;
+          $("sheet").close();
+          moveEntries([e], a).catch(fail);
+        });
+        return b;
+      })
+  );
+  list.hidden = !list.hidden;
+}
+
+for (const b of $("sh-type").children) b.addEventListener("click", () => setSheetType(b.value));
+for (const b of $("sh-status").children) b.addEventListener("click", () => setSheetStatus(b.value));
+wireAutofill($("sh-payee"), sheetDebit, sheetCredit, $("sh-notes"), $("sh-category"), () => sheetEntry?.id);
+wireTransferPayee($("sh-category"), $("sh-payee"));
+$("sheet-form").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  saveSheet().catch(fail);
+});
+$("sh-cancel").addEventListener("click", () => $("sheet").close());
+$("sheet").addEventListener("click", (ev) => {
+  if (ev.target === $("sheet")) $("sheet").close(); // a tap on the backdrop
+});
+$("sh-duplicate").addEventListener("click", () => duplicateEntry(sheetEntry));
+$("sh-next-month").addEventListener("click", () => duplicateEntry(sheetEntry, { nextMonth: true }));
+$("sh-move").addEventListener("click", sheetMoveList);
+$("sh-delete").addEventListener("click", () => {
+  const e = sheetEntry;
+  $("sheet").close();
+  deleteEntry(e).catch(fail);
+});
+$("fab").addEventListener("click", () => openSheet(null, null, "sh-payee"));
+$("select-actions").addEventListener("click", (ev) => {
+  ev.stopPropagation();
+  openRowMenu(selectedEntries(), 0, innerHeight);
+});
+$("select-done").addEventListener("click", stopSelecting);
+mobileQuery.addEventListener("change", () => {
+  editingId = null;
+  selecting = false;
+  if ($("sheet").open) $("sheet").close();
+  closeRowMenu();
+  if (account) render();
+});
 
 // ── Right-click menu on a row ───────────────────────────────────────────────
 
@@ -1619,6 +1868,7 @@ function openRowMenu(list, x, y) {
       if (extra.includes("disabled")) return;
       closeRowMenu();
       action();
+      if (selecting) stopSelecting();
     });
     return li;
   };
@@ -1707,7 +1957,7 @@ document.addEventListener("keydown", (ev) => {
     closeRowMenu();
     return;
   }
-  if (editingId || ev.target.closest("input, select, textarea, button")) return;
+  if (editingId || isMobile() || ev.target.closest("input, select, textarea, button, dialog")) return;
   const sel = entries.find((e) => e.id === selectedId);
   if (ev.altKey && (ev.key === "ArrowUp" || ev.key === "ArrowDown")) {
     if (sel && selectedIds.size === 1) moveEntry(sel, ev.key === "ArrowUp" ? -1 : 1).catch(fail);

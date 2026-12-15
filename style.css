@@ -634,3 +634,457 @@ tbody tr.cp-changed td:first-child {
   color: #2f5d2c;
   font-weight: 600;
 }
+
+/* ── Phones ───────────────────────────────────────────────────────────────── */
+
+/* Desktop never shows the phone's add button, selection bar or sheet. */
+#fab,
+#select-bar {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  body {
+    padding: 0;
+  }
+
+  header {
+    position: relative;
+    display: block;
+    margin: 0;
+    padding: 0.8rem 1rem 0.6rem;
+    border-bottom: 1px solid #d6d3cc;
+  }
+
+  h1 {
+    font-size: 1.25rem;
+  }
+
+  .totals {
+    gap: 1.25rem;
+    margin-top: 0.3rem;
+    font-size: 1.15rem;
+  }
+
+  .totals div {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .totals dt {
+    font-size: 0.75rem;
+  }
+
+  #settings {
+    position: absolute;
+    top: 0.7rem;
+    right: 0.6rem;
+  }
+
+  /* Cards: payee and amount on top; date, category, status and running balance below. */
+  .scroll {
+    flex: 1 1 auto;
+    max-width: none;
+    background: #fbfaf7;
+  }
+
+  #register,
+  #register tbody {
+    display: block;
+    min-width: 0;
+    border-left: 0;
+  }
+
+  #register thead,
+  #register tfoot {
+    display: none;
+  }
+
+  #register tbody tr:not(.checkpoint):not(.month) {
+    display: grid;
+    grid-template-columns: auto auto auto 1fr auto;
+    grid-template-areas:
+      "payee payee payee payee amount"
+      "date category status . balance";
+    align-items: center;
+    gap: 2px 0.5rem;
+    padding: 0.55rem 1rem 0.55rem 0.8rem;
+    border-bottom: 1px solid #e3e0d9;
+    border-left: 3px solid transparent;
+    -webkit-touch-callout: none;
+  }
+
+  #register tbody tr,
+  #register tbody tr:hover {
+    background: #fbfaf7;
+  }
+
+  #register tbody tr.selected,
+  #register tbody tr.selected:hover {
+    background: #cddcee;
+  }
+
+  #register tbody tr.due {
+    border-left-color: #e3b54a;
+  }
+
+  #register tbody tr.cp-changed {
+    border-left-color: #c9766b;
+  }
+
+  #register tbody tr.future {
+    opacity: 0.62;
+  }
+
+  #register tbody td {
+    width: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  #register td.date { grid-area: date; }
+  #register td.category { grid-area: category; }
+  #register td.status { grid-area: status; }
+  #register td.balance { grid-area: balance; font-size: 0.8rem; }
+  #register td.notes { display: none; }
+
+  #register td.date,
+  #register td.category {
+    font-size: 0.8rem;
+    color: #777;
+  }
+
+  #register td.payee {
+    grid-area: payee;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  #register td.payee.transfer::after {
+    content: " \21C4";
+    color: #2f5f8f;
+  }
+
+  #register td.debit,
+  #register td.credit {
+    grid-area: amount;
+    font-weight: 600;
+  }
+
+  #register td.debit:empty,
+  #register td.credit:empty {
+    display: none;
+  }
+
+  #register td.debit {
+    color: #c62828;
+  }
+
+  #register td.debit::before {
+    content: "\2212";
+  }
+
+  #register td.credit {
+    color: #2e7d32;
+  }
+
+  #register td.credit::before {
+    content: "+";
+  }
+
+  /* The status is a chip; a tap flips it between F and R. */
+  #register td.status {
+    justify-self: start;
+    min-width: 1.4rem;
+    padding: 1px 6px;
+    border-radius: 9px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: #666;
+    background: #e6e3dc;
+  }
+
+  #register tbody tr.due td.status {
+    color: #5c4500;
+    background: #f6dc95;
+  }
+
+  #register tbody tr.month td {
+    display: block;
+    padding: 0.3rem 1rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #777;
+    background: #ece9e2;
+  }
+
+  #register tbody tr.checkpoint,
+  #register tbody tr.checkpoint td,
+  #register tbody tr.month {
+    display: block;
+  }
+
+  #register tbody tr.checkpoint td {
+    padding: 0.4rem 1rem;
+    background: #e6efe3;
+  }
+
+  #register tbody tr.checkpoint.drift td {
+    background: #f6e1dd;
+  }
+
+  .statusbar {
+    margin: 0;
+    border: 0;
+    border-top: 1px solid #d6d3cc;
+    border-radius: 0;
+    font-size: 0.8rem;
+  }
+
+  #fab {
+    display: block;
+    position: fixed;
+    right: 1.1rem;
+    bottom: 3.2rem;
+    z-index: 5;
+    width: 3.5rem;
+    height: 3.5rem;
+    border: 0;
+    border-radius: 50%;
+    font-size: 2rem;
+    line-height: 1;
+    color: #fff;
+    background: #2e7d32;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+  }
+
+  .no-account #fab,
+  .selecting #fab {
+    display: none;
+  }
+
+  #select-bar:not([hidden]) {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 6;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 1rem;
+    color: #fff;
+    background: #2f5f8f;
+    font-weight: 600;
+  }
+
+  #select-count {
+    flex: 1;
+  }
+
+  #select-bar button {
+    font: inherit;
+    padding: 0.4rem 0.9rem;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    border-radius: 6px;
+    color: #fff;
+    background: transparent;
+  }
+
+  /* The right-click menu becomes a list across the bottom, its flyouts opened out in place. */
+  #row-menu {
+    left: 0 !important;
+    right: 0;
+    top: auto !important;
+    bottom: 0;
+    max-height: 80vh;
+    overflow-y: auto;
+    border-radius: 12px 12px 0 0;
+    font-size: 1rem;
+  }
+
+  #row-menu .item {
+    padding: 0.6rem 1rem 0.6rem 1.6rem;
+  }
+
+  #row-menu .has-sub::after {
+    content: none;
+  }
+
+  #row-menu .submenu {
+    display: block;
+    position: static;
+    margin: 0.4rem -1rem -0.6rem -1.6rem;
+    padding: 0 0 0 1rem;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+  }
+
+  .menu .item {
+    padding-top: 0.6rem;
+    padding-bottom: 0.6rem;
+  }
+
+  /* The add/edit sheet rises from the bottom. 16px fields stop phones zooming in on focus. */
+  #sheet {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 100%;
+    max-height: 92vh;
+    margin: auto 0 0;
+    padding: 0.5rem 1rem 1rem;
+    border: 0;
+    border-radius: 16px 16px 0 0;
+    color: #333;
+    background: #fbfaf7;
+    box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.2);
+  }
+
+  #sheet::backdrop {
+    background: rgba(0, 0, 0, 0.32);
+  }
+}
+
+#sheet .grip {
+  width: 40px;
+  height: 4px;
+  margin: 0 auto 0.6rem;
+  border-radius: 2px;
+  background: #c9c5bc;
+}
+
+#sheet h2 {
+  margin: 0 0 0.6rem;
+  font-size: 1rem;
+  outline: none;
+}
+
+#sheet .field {
+  display: block;
+  width: auto;
+  min-width: 0;
+  margin-bottom: 0.55rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #777;
+}
+
+#sheet input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 3px;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid #c9c5bc;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #333;
+  background: #fff;
+}
+
+#sheet input[type="number"] {
+  text-align: right;
+}
+
+#sheet .pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+#sheet .seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 3px;
+  border: 1px solid #c9c5bc;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+#sheet .seg button {
+  padding: 0.5rem;
+  border: 0;
+  font: inherit;
+  font-size: 0.95rem;
+  text-transform: none;
+  color: #555;
+  background: #fff;
+}
+
+#sh-type .on[value="debit"] { color: #c62828; background: #f6e0e0; font-weight: 700; }
+#sh-type .on[value="credit"] { color: #2e7d32; background: #e4efe2; font-weight: 700; }
+#sh-status .on[value="F"] { color: #5c4500; background: #f6dc95; font-weight: 700; }
+#sh-status .on[value="R"] { color: #2e7d32; background: #e4efe2; font-weight: 700; }
+
+#sheet .sheet-buttons,
+#sh-actions,
+#sh-move-list {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+#sh-move-list {
+  flex-wrap: wrap;
+}
+
+#sh-actions,
+#sh-move-list {
+  padding-top: 0.6rem;
+  border-top: 1px solid #e3e0d9;
+}
+
+#sh-actions[hidden],
+#sh-move-list[hidden] {
+  display: none;
+}
+
+#sheet .sheet-buttons button,
+#sh-actions button,
+#sh-move-list button {
+  flex: 1;
+  padding: 0.65rem;
+  border: 1px solid #c9c5bc;
+  border-radius: 9px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #444;
+  background: #f0eee9;
+}
+
+#sheet button.primary {
+  color: #fff;
+  border-color: #2e7d32;
+  background: #2e7d32;
+}
+
+#sheet button.danger {
+  color: #c62828;
+}
+
+#sheet button:disabled {
+  color: #aaa6a0;
+}
+
+#sh-actions button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 0.2rem;
+  white-space: nowrap;
+  font-size: 0.82rem;
+}

@@ -1631,7 +1631,7 @@ function duplicateEntry(entry, { nextMonth: ahead = false } = {}) {
 
 // ── Phones ──────────────────────────────────────────────────────────────────
 // Under 700px wide the register is a list of cards (style.css). A tap opens a card in a sheet to edit,
-// a tap on its status chip flips F and R, + adds an entry, and a long press starts picking several cards.
+// + adds an entry, and a long press starts picking several cards.
 
 const mobileQuery = matchMedia("(max-width: 700px)");
 function isMobile() {
@@ -1705,10 +1705,9 @@ function wireTouch(tr, e) {
   );
   for (const type of ["touchend", "touchmove", "touchcancel"])
     tr.addEventListener(type, () => clearTimeout(pressTimer), { passive: true });
-  tr.addEventListener("click", (ev) => {
+  tr.addEventListener("click", () => {
     if (!isMobile() || Date.now() - longPressAt < 800) return; // the tap that ended a long press
     if (selecting) return toggleSelected(e.id);
-    if (ev.target.closest("td.status")) return setStatus([e], e.status === "F" ? "R" : "F").catch(fail);
     openSheet(e);
   });
 }

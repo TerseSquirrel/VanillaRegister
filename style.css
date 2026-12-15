@@ -639,7 +639,8 @@ tbody tr.cp-changed td:first-child {
 
 /* Desktop never shows the phone's add button, selection bar or sheet. */
 #fab,
-#select-bar {
+#select-bar,
+#card-head {
   display: none;
 }
 
@@ -666,8 +667,13 @@ tbody tr.cp-changed td:first-child {
     font-size: 1.15rem;
   }
 
+  .totals-row {
+    justify-content: flex-end;
+  }
+
   .totals div {
     flex-direction: column;
+    align-items: flex-end;
     gap: 0;
   }
 
@@ -681,7 +687,33 @@ tbody tr.cp-changed td:first-child {
     right: 0.6rem;
   }
 
-  /* Cards: payee and amount on top; date, category, status and running balance below. */
+  /* Cards: payee, amount and running balance on top, in columns under a small header; date, category and
+     status below. */
+  :root {
+    --amount-col: 5.6rem;
+  }
+
+  #card-head {
+    display: grid;
+    grid-template-columns: 1fr var(--amount-col) var(--amount-col);
+    gap: 0 0.5rem;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding: 0.25rem 1rem 0.25rem calc(0.8rem + 3px);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #888;
+    background: #f4f3ef;
+    border-bottom: 1px solid #e3e0d9;
+  }
+
+  #card-head span:not(:first-child) {
+    text-align: right;
+  }
+
   .scroll {
     flex: 1 1 auto;
     max-width: none;
@@ -701,12 +733,9 @@ tbody tr.cp-changed td:first-child {
   }
 
   #register tbody tr:not(.checkpoint):not(.month) {
-    display: grid;
-    grid-template-columns: auto auto auto 1fr auto;
-    grid-template-areas:
-      "payee payee payee payee amount"
-      "date category status . balance";
-    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
     gap: 2px 0.5rem;
     padding: 0.55rem 1rem 0.55rem 0.8rem;
     border-bottom: 1px solid #e3e0d9;
@@ -744,10 +773,18 @@ tbody tr.cp-changed td:first-child {
     box-shadow: none;
   }
 
-  #register td.date { grid-area: date; }
-  #register td.category { grid-area: category; }
-  #register td.status { grid-area: status; }
-  #register td.balance { grid-area: balance; font-size: 0.8rem; }
+  /* Top line: payee, then the two number columns; a break; then date, category and status. */
+  #register tbody tr:not(.checkpoint):not(.month)::after {
+    content: "";
+    order: 4;
+    flex-basis: 100%;
+  }
+
+  #register td.date { order: 5; white-space: nowrap; }
+  #register td.category { order: 6; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #register td.status { order: 7; }
+  #register td.balance { order: 3; flex: 0 0 var(--amount-col); color: #8a877f; }
+  #register td.balance.negative { color: #c62828; }
   #register td.notes { display: none; }
 
   #register td.date,
@@ -757,7 +794,9 @@ tbody tr.cp-changed td:first-child {
   }
 
   #register td.payee {
-    grid-area: payee;
+    order: 1;
+    flex: 1 1 0;
+    min-width: 0;
     font-weight: 600;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -771,7 +810,8 @@ tbody tr.cp-changed td:first-child {
 
   #register td.debit,
   #register td.credit {
-    grid-area: amount;
+    order: 2;
+    flex: 0 0 var(--amount-col);
     font-weight: 600;
   }
 
@@ -796,9 +836,9 @@ tbody tr.cp-changed td:first-child {
     content: "+";
   }
 
-  /* The status is a chip; a tap flips it between F and R. */
+  /* The status is a chip; it changes in the sheet, or from Actions while picking several. */
   #register td.status {
-    justify-self: start;
+    align-self: center;
     min-width: 1.4rem;
     padding: 1px 6px;
     border-radius: 9px;
@@ -940,7 +980,7 @@ tbody tr.cp-changed td:first-child {
     max-width: 100%;
     max-height: 92vh;
     margin: auto 0 0;
-    padding: 0.5rem 1rem 1rem;
+    padding: 0.9rem 1rem 1rem;
     border: 0;
     border-radius: 16px 16px 0 0;
     color: #333;
@@ -951,14 +991,6 @@ tbody tr.cp-changed td:first-child {
   #sheet::backdrop {
     background: rgba(0, 0, 0, 0.32);
   }
-}
-
-#sheet .grip {
-  width: 40px;
-  height: 4px;
-  margin: 0 auto 0.6rem;
-  border-radius: 2px;
-  background: #c9c5bc;
 }
 
 #sheet h2 {

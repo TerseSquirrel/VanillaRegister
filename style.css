@@ -796,7 +796,7 @@ tbody tr.cp-changed td:first-child {
     content: "+";
   }
 
-  /* The status is a chip; a tap flips it between F and R. */
+  /* The status is a chip; it changes in the sheet, or from Actions while picking several. */
   #register td.status {
     justify-self: start;
     min-width: 1.4rem;

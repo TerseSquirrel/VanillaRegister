@@ -26,7 +26,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 - Click the account name for every account with its balance, plus New account, Rename and Delete account.
 - A transfer is an entry with the category Transfer and another account as its payee (typing an account's name fills in Transfer). The opposite entry appears in that account, and the two stay in step: date, amount, status and notes change on both, and a delete removes both.
 
-On a phone (under 700px wide) the register is a list of cards: tap one to edit it in a sheet, tap its status to flip F and R, tap + to add, and long-press to pick several. From the site, your browser can install it as an app (Install app, or Add to Home Screen).
+On a phone (under 700px wide) the register is a list of cards: tap one to edit it (status included) in a sheet, tap + to add, and long-press to pick several and act on them all. From the site, your browser can install it as an app (Install app, or Add to Home Screen).
 
 ## Your data
 

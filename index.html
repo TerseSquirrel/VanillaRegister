@@ -4,6 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Vanilla Register - Checking</title>
+  <!-- Google Drive sync: the OAuth client id from Google Cloud. Empty: sync is not offered. -->
+  <meta name="google-client-id" content="">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -67,6 +69,7 @@
     <span id="status-text"></span>
     <span id="status-checkpoint" hidden></span>
     <span id="status-note" hidden></span>
+    <button type="button" id="status-sync" hidden></button>
   </footer>
 
   <ul id="row-menu" class="menu" role="menu" hidden></ul>
@@ -74,6 +77,7 @@
   <ul id="settings-menu" class="menu" role="menu" hidden>
     <li class="item" role="menuitem" id="menu-import">Import…</li>
     <li class="item" role="menuitem" id="menu-export">Export</li>
+    <li class="item" role="menuitem" id="menu-sync">Google Drive Sync…</li>
     <li class="divider" role="separator"></li>
     <li class="item" role="menuitemcheckbox" id="menu-categories" aria-checked="true">Show Categories</li>
     <li class="item" role="menuitemcheckbox" id="menu-notes" aria-checked="true">Show Notes</li>
@@ -90,6 +94,17 @@
       <button type="submit" value="">Cancel</button>
       <button type="submit" value="add">Add</button>
       <button type="submit" value="replace" class="danger">Replace all</button>
+    </form>
+  </dialog>
+
+  <dialog id="sync-dialog" class="box" aria-labelledby="sync-name">
+    <h2 id="sync-name">Google Drive Sync</h2>
+    <p id="sync-text"></p>
+    <form method="dialog">
+      <button type="button" id="sync-disconnect" class="danger">Disconnect</button>
+      <button type="button" id="sync-now">Sync now</button>
+      <button type="button" id="sync-connect">Connect Google Drive</button>
+      <button type="submit">Close</button>
     </form>
   </dialog>
 
@@ -146,5 +161,6 @@
   <datalist id="account-list"></datalist>
 
   <script src="app.js"></script>
+  <script src="sync.js"></script>
 </body>
 </html>

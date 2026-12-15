@@ -1,0 +1,369 @@
+// Vanilla Register: sync through the user's own Google Drive.
+//
+// One file, vanilla-register.json in Drive's hidden app-data folder, holds every account (the same shape as an
+// Export). Each browser keeps the copy it last agreed with Drive (the base). A sync takes what changed here since
+// the base and what changed in Drive since the base, joins them record by record, writes the result to both sides,
+// and makes it the new base. A record changed on both sides keeps this browser's version.
+//
+// Syncs run a few seconds after a change, when the page is hidden or comes back, and every 30 seconds while it
+// is on screen. A browser-only app gets no refresh token: Google's access token lasts about an hour, and getting
+// a new one needs a tap, so the status bar then shows "Tap to sync".
+//
+// The OAuth client id is in index.html (<meta name="google-client-id">); with none there, sync is not offered.
+
+const DRIVE_SCOPE = "https://www.googleapis.com/auth/drive.appdata";
+const DRIVE_API = "https://www.googleapis.com/drive/v3";
+const DRIVE_UPLOAD = "https://www.googleapis.com/upload/drive/v3";
+const DRIVE_FILE = "vanilla-register.json";
+const SYNC_DELAY = 5000; // after the last change
+const SYNC_POLL = 30000; // while on screen
+
+// Saved in settings as "sync": { fileId, version, base }; null when not connected.
+let syncState = null;
+let driveToken = null; // { value, expires }
+let tokenClient = null;
+let syncTimer = null;
+let syncRunning = null; // the sync in flight
+let syncAgain = false; // a change arrived while one ran
+let applyingRemote = false;
+let syncStatus = ""; // "", "syncing", "synced", "reconnect", "error"
+let lastSynced = null;
+
+function driveClientId() {
+  return document.querySelector('meta[name="google-client-id"]')?.content.trim() ?? "";
+}
+
+// ── Merging ─────────────────────────────────────────────────────────────────
+
+const SYNC_KINDS = ["accounts", "entries", "checkpoints"];
+
+async function localSnapshot() {
+  const [list, all, cps] = await Promise.all(
+    [ACCOUNTS, STORE, CHECKPOINTS].map((name) => request(db.transaction(name).objectStore(name).getAll()))
+  );
+  return { accounts: list, entries: all, checkpoints: cps };
+}
+
+// A record as text with its keys sorted, so the same record compares equal however it was built.
+function canon(value) {
+  return JSON.stringify(value, (_, v) =>
+    v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v
+  );
+}
+
+function sameData(a, b) {
+  return SYNC_KINDS.every((k) => {
+    const ka = new Map((a?.[k] ?? []).map((r) => [r.id, canon(r)]));
+    const kb = b?.[k] ?? [];
+    return ka.size === kb.length && kb.every((r) => ka.get(r.id) === canon(r));
+  });
+}
+
+// Three-way join by id. A record missing from a side was deleted there (or never reached it).
+function mergeSync(base, local, remote) {
+  const out = {};
+  for (const k of SYNC_KINDS) {
+    const index = (data) => new Map((data?.[k] ?? []).map((r) => [r.id, r]));
+    const [b, l, r] = [index(base), index(local), index(remote)];
+    const merged = [];
+    for (const id of new Set([...l.keys(), ...r.keys(), ...b.keys()])) {
+      const [bs, ls, rs] = [b.get(id), l.get(id), r.get(id)].map((x) => (x ? canon(x) : undefined));
+      const pick = ls === rs ? l.get(id) : ls === bs ? r.get(id) : rs === bs ? l.get(id) : l.get(id) ?? r.get(id);
+      if (pick) merged.push(pick);
+    }
+    out[k] = merged;
+  }
+  // Keep the result whole: nothing left in an account that is gone, no transfer pointing at a missing twin.
+  const accountIds = new Set(out.accounts.map((a) => a.id));
+  out.entries = out.entries.filter((e) => accountIds.has(e.account));
+  out.checkpoints = out.checkpoints.filter((cp) => accountIds.has(cp.account));
+  const entryIds = new Set(out.entries.map((e) => e.id));
+  out.entries = out.entries.map((e) => {
+    if (!e.transfer || (entryIds.has(e.transfer) && accountIds.has(e.transferAccount))) return e;
+    const { transfer, transferAccount, ...rest } = e;
+    return rest;
+  });
+  return out;
+}
+
+async function applyLocal(data) {
+  applyingRemote = true;
+  try {
+    const tx = db.transaction([STORE, CHECKPOINTS, ACCOUNTS], "readwrite");
+    for (const name of [STORE, CHECKPOINTS, ACCOUNTS]) tx.objectStore(name).clear();
+    data.accounts.forEach((a) => tx.objectStore(ACCOUNTS).put(a));
+    data.entries.forEach((e) => tx.objectStore(STORE).put(e));
+    data.checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).put(cp));
+    await finished(tx);
+  } finally {
+    applyingRemote = false;
+  }
+  lastSeq = Math.max(lastSeq, ...data.entries.map((e) => e.seq));
+  reloadPending = true; // the same reload another tab's change gets; it waits for an edit in progress
+  reloadIfIdle();
+}
+
+// ── Google ──────────────────────────────────────────────────────────────────
+
+function loadGoogle() {
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://accounts.google.com/gsi/client";
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("Could not load Google sign-in."));
+    document.head.append(s);
+  });
+}
+
+// Must run from a tap or click: Google opens its sign-in window, which browsers block otherwise.
+async function getDriveToken() {
+  await loadGoogle();
+  return new Promise((resolve, reject) => {
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: driveClientId(),
+      scope: DRIVE_SCOPE,
+      callback: (res) => {
+        if (res.error) return reject(new Error(res.error_description || res.error));
+        driveToken = { value: res.access_token, expires: Date.now() + (Number(res.expires_in) || 3600) * 1000 - 60000 };
+        resolve();
+      },
+      error_callback: (err) => reject(new Error(err?.message || err?.type || "Google sign-in was closed.")),
+    });
+    tokenClient.requestAccessToken({ prompt: syncState ? "" : "consent" });
+  });
+}
+
+function haveToken() {
+  return driveToken && Date.now() < driveToken.expires;
+}
+
+class ReconnectNeeded extends Error {}
+
+async function drive(url, options = {}) {
+  if (!haveToken()) throw new ReconnectNeeded();
+  const res = await fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${driveToken.value}` } });
+  if (res.status === 401) {
+    driveToken = null;
+    throw new ReconnectNeeded();
+  }
+  if (!res.ok) throw new Error(`Google Drive said ${res.status} ${res.statusText}`);
+  return res;
+}
+
+async function findDriveFile() {
+  const q = encodeURIComponent(`name = '${DRIVE_FILE}'`);
+  const res = await drive(`${DRIVE_API}/files?spaces=appDataFolder&q=${q}&fields=files(id,version)`);
+  return (await res.json()).files?.[0] ?? null;
+}
+
+function backupOf(data) {
+  return { app: APP_NAME, format: BACKUP_FORMAT, version: APP_VERSION, exported: new Date().toISOString(), ...data };
+}
+
+async function createDriveFile(data) {
+  const boundary = "vanilla-register-" + newId();
+  const body =
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
+    JSON.stringify({ name: DRIVE_FILE, parents: ["appDataFolder"] }) +
+    `\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n` +
+    JSON.stringify(backupOf(data)) +
+    `\r\n--${boundary}--`;
+  const res = await drive(`${DRIVE_UPLOAD}/files?uploadType=multipart&fields=id,version`, {
+    method: "POST",
+    headers: { "Content-Type": `multipart/related; boundary=${boundary}` },
+    body,
+  });
+  return res.json();
+}
+
+async function updateDriveFile(id, data) {
+  const res = await drive(`${DRIVE_UPLOAD}/files/${id}?uploadType=media&fields=id,version`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(backupOf(data)),
+  });
+  return res.json();
+}
+
+async function driveVersion(id) {
+  const res = await drive(`${DRIVE_API}/files/${id}?fields=id,version`);
+  return (await res.json()).version;
+}
+
+async function readDriveFile(id) {
+  const res = await drive(`${DRIVE_API}/files/${id}?alt=media`);
+  const { accounts: list, entries: all, checkpoints: cps } = readBackup(await res.json());
+  return { accounts: list, entries: all, checkpoints: cps };
+}
+
+// ── Syncing ─────────────────────────────────────────────────────────────────
+
+async function saveSyncState() {
+  await write((store) => (syncState ? store.put(syncState, "sync") : store.delete("sync")), SETTINGS, true);
+}
+
+function syncNow() {
+  if (!syncState) return Promise.resolve();
+  if (syncRunning) {
+    syncAgain = true;
+    return syncRunning;
+  }
+  clearTimeout(syncTimer);
+  syncRunning = runSync()
+    .catch((err) => {
+      if (err instanceof ReconnectNeeded) return showSync("reconnect");
+      console.error(err);
+      showSync("error", err.message);
+    })
+    .finally(() => {
+      syncRunning = null;
+      if (syncAgain) {
+        syncAgain = false;
+        scheduleSync(0);
+      }
+    });
+  return syncRunning;
+}
+
+async function runSync() {
+  if (!haveToken()) throw new ReconnectNeeded();
+  showSync("syncing");
+  const local = await localSnapshot();
+  if (!syncState.fileId) {
+    const found = await findDriveFile();
+    if (found) {
+      syncState.fileId = found.id;
+    } else {
+      const made = await createDriveFile(local);
+      Object.assign(syncState, { fileId: made.id, version: made.version, base: local });
+      await saveSyncState();
+      return showSync("synced");
+    }
+  }
+  const version = await driveVersion(syncState.fileId);
+  const remote = version === syncState.version ? syncState.base : await readDriveFile(syncState.fileId);
+  const merged = mergeSync(syncState.base, local, remote);
+  if (!sameData(merged, local)) await applyLocal(merged);
+  let newVersion = version;
+  if (!sameData(merged, remote)) newVersion = (await updateDriveFile(syncState.fileId, merged)).version;
+  Object.assign(syncState, { version: newVersion, base: merged });
+  await saveSyncState();
+  showSync("synced");
+}
+
+function scheduleSync(delay = SYNC_DELAY) {
+  if (!syncState || applyingRemote) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(syncNow, delay);
+}
+
+localChanged = () => scheduleSync();
+
+document.addEventListener("visibilitychange", () => {
+  if (!syncState) return;
+  if (document.hidden) {
+    if (syncTimer) syncNow(); // a change still waiting to go up
+  } else {
+    syncNow();
+  }
+});
+
+setInterval(() => {
+  if (syncState && !document.hidden && haveToken()) syncNow();
+}, SYNC_POLL);
+
+// ── Status bar and the sync dialog ──────────────────────────────────────────
+
+function showSync(status, detail = "") {
+  syncStatus = status;
+  if (status === "synced") lastSynced = new Date();
+  const el = $("status-sync");
+  el.hidden = !syncState;
+  el.classList.toggle("action", status === "reconnect" || status === "error");
+  el.textContent =
+    status === "syncing"
+      ? "Syncing…"
+      : status === "synced"
+      ? `Synced ${lastSynced.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+      : status === "reconnect"
+      ? "Tap to sync"
+      : status === "error"
+      ? "Sync failed: tap to retry"
+      : "";
+  el.title = detail || (status === "reconnect" ? "Google asks for a tap about once an hour before syncing again" : "");
+  if ($("sync-dialog").open) fillSyncDialog();
+}
+
+async function reconnect() {
+  try {
+    if (!haveToken()) await getDriveToken();
+    await syncNow();
+  } catch (err) {
+    showSync("reconnect", err.message);
+  }
+}
+
+function fillSyncDialog() {
+  const configured = !!driveClientId();
+  $("sync-text").textContent = !configured
+    ? "Google Drive sync is not set up on this site yet."
+    : syncState
+    ? `Syncing with Google Drive. ${
+        syncStatus === "reconnect" ? "Google needs a tap to keep going." : lastSynced ? `Last synced at ${lastSynced.toLocaleTimeString()}.` : ""
+      }`
+    : "Keep this register in step on every device you use: it is saved in a hidden folder of your own Google Drive that only this app can see. Each device asks Google for permission once.";
+  $("sync-connect").hidden = !configured || !!syncState;
+  $("sync-now").hidden = !syncState;
+  $("sync-disconnect").hidden = !syncState;
+}
+
+async function connectDrive() {
+  try {
+    await getDriveToken();
+  } catch (err) {
+    alert(`Could not connect to Google Drive: ${err.message}`);
+    return;
+  }
+  syncState = { fileId: null, version: null, base: null };
+  await saveSyncState();
+  await syncNow();
+  fillSyncDialog();
+}
+
+async function disconnectDrive() {
+  if (!confirm("Stop syncing this browser with Google Drive? Everything stays here, and the copy in Drive is kept.")) return;
+  if (driveToken && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(driveToken.value, () => {});
+  driveToken = null;
+  syncState = null;
+  clearTimeout(syncTimer);
+  await saveSyncState();
+  showSync("");
+  fillSyncDialog();
+}
+
+let syncStarted = false;
+async function startSync() {
+  if (syncStarted) return;
+  syncStarted = true;
+  syncState = (await request(db.transaction(SETTINGS).objectStore(SETTINGS).get("sync"))) ?? null;
+  if (syncState) showSync("reconnect"); // a new page has no token until a tap gets one
+}
+
+$("menu-sync").addEventListener("click", () => {
+  closeRowMenu();
+  fillSyncDialog();
+  $("sync-dialog").showModal();
+});
+$("sync-dialog").addEventListener("click", (ev) => {
+  if (ev.target === $("sync-dialog")) $("sync-dialog").close();
+});
+$("sync-connect").addEventListener("click", () => connectDrive().catch(fail));
+$("sync-now").addEventListener("click", () => reconnect().catch(fail));
+$("sync-disconnect").addEventListener("click", () => disconnectDrive().catch(fail));
+$("status-sync").addEventListener("click", () => {
+  if (syncStatus === "reconnect" || syncStatus === "error") reconnect().catch(fail);
+});
+
+// app.js may have opened the database before this file loaded.
+if (db && accounts) startSync().catch(fail);

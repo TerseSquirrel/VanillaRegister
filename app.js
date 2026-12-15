@@ -115,10 +115,16 @@ function openDb() {
 // quiet: a change only this tab cares about (which account it shows).
 const channel = "BroadcastChannel" in window ? new BroadcastChannel(DB_NAME) : null;
 
+// Called after every change saved here (sync.js sets it to start a sync).
+let localChanged = () => {};
+
 function finished(tx, quiet = false) {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => {
-      if (!quiet) channel?.postMessage("changed");
+      if (!quiet) {
+        channel?.postMessage("changed");
+        localChanged();
+      }
       resolve();
     };
     tx.onerror = tx.onabort = () => reject(tx.error);
@@ -265,6 +271,7 @@ async function start() {
   showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
   showColumns();
   await openAccount(sessionStorage.getItem(TAB_ACCOUNT_KEY) || current);
+  if (typeof startSync === "function") await startSync(); // sync.js may still be loading; it starts itself then
 }
 
 // A new account starts empty, with its name ready to type over.

@@ -26,6 +26,8 @@ let syncTimer = null;
 let syncRunning = null; // the sync in flight
 let syncAgain = false; // a change arrived while one ran
 let applyingRemote = false;
+let changeCount = 0; // changes saved here since the page opened
+let syncedCount = 0; // how many of them the last finished sync carried up
 let syncStatus = ""; // "", "syncing", "synced", "reconnect", "error"
 let lastSynced = null;
 
@@ -229,6 +231,7 @@ function syncNow() {
 async function runSync() {
   if (!haveToken()) throw new ReconnectNeeded();
   showSync("syncing");
+  const carried = changeCount; // changes made after this read wait for the next sync
   const local = await localSnapshot();
   if (!syncState.fileId) {
     const found = await findDriveFile();
@@ -238,6 +241,7 @@ async function runSync() {
       const made = await createDriveFile(local);
       Object.assign(syncState, { fileId: made.id, version: made.version, base: local });
       await saveSyncState();
+      syncedCount = carried;
       return showSync("synced");
     }
   }
@@ -249,16 +253,27 @@ async function runSync() {
   if (!sameData(merged, remote)) newVersion = (await updateDriveFile(syncState.fileId, merged)).version;
   Object.assign(syncState, { version: newVersion, base: merged });
   await saveSyncState();
+  syncedCount = carried;
   showSync("synced");
 }
 
 function scheduleSync(delay = SYNC_DELAY) {
   if (!syncState || applyingRemote) return;
+  if (delay === SYNC_DELAY) changeCount++; // a change saved here, not a retry
   clearTimeout(syncTimer);
   syncTimer = setTimeout(syncNow, delay);
 }
 
 localChanged = () => scheduleSync();
+
+// Closing the page with a change that has not reached Drive yet: ask first. The change is safe in this browser
+// either way, and goes up the next time this browser syncs.
+window.addEventListener("beforeunload", (ev) => {
+  if (!syncState || changeCount === syncedCount) return;
+  syncNow();
+  ev.preventDefault();
+  ev.returnValue = "";
+});
 
 document.addEventListener("visibilitychange", () => {
   if (!syncState) return;
@@ -347,7 +362,10 @@ async function startSync() {
   if (syncStarted) return;
   syncStarted = true;
   syncState = (await request(db.transaction(SETTINGS).objectStore(SETTINGS).get("sync"))) ?? null;
-  if (syncState) showSync("reconnect"); // a new page has no token until a tap gets one
+  if (!syncState) return;
+  showSync("reconnect"); // a new page has no token until a tap gets one
+  // Changes saved on an earlier visit that never reached Drive still count as waiting.
+  if (syncState.base && !sameData(await localSnapshot(), syncState.base)) changeCount++;
 }
 
 $("menu-sync").addEventListener("click", () => {

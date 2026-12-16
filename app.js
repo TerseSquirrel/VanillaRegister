@@ -6,7 +6,7 @@ const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.1.0";
+const APP_VERSION = "0.2.0";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Future (F) until it is Reconciled (R); blank is not allowed.
@@ -2058,3 +2058,8 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
 
 start().catch(fail);
+
+// Offline support for the installed app (sw.js). Not on file:// pages, where browsers have no service workers.
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Offline support unavailable:", err));
+}

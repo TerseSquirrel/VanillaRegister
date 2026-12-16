@@ -36,7 +36,7 @@ Everything is stored in your browser (IndexedDB) and leaves it only if you turn 
 
 Tabs and windows of the same browser stay in step: a change in one shows in the others, and each tab keeps its own account across a refresh.
 
-**Google Drive Sync** (gear menu) keeps every device in step through a hidden folder in your own Google Drive: changes go up a few seconds after you make them and come down when you return to the page, or within 30 seconds while it is open. A change made on two devices at once keeps both, record by record. Setting up the Google side: [docs/google-drive-setup.md](docs/google-drive-setup.md).
+**Google Drive Sync** (gear menu) keeps every device in step through a hidden folder in your own Google Drive: changes go up a few seconds after you make them and come down when you return to the page, or within 30 seconds while it is open. A change made on two devices at once keeps both, record by record. Google needs a tap each time the register opens and about once an hour, so a popup asks to start syncing ("Not now" waits until the next open). With no internet, a popup says you are working offline once, changes wait here, and syncing picks up when the connection returns. Setting up the Google side: [docs/google-drive-setup.md](docs/google-drive-setup.md).
 
 To back up, or move to another browser, use the gear (⚙): **Export** saves every account, with its transactions and checkpoints, as one JSON file named with the date and time. **Import** reads such a file and asks whether to replace everything or add its accounts beside the ones already here.
 

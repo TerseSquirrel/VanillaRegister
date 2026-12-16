@@ -973,8 +973,11 @@ tbody tr.cp-changed td:first-child {
     font-size: 2rem;
     line-height: 1;
     color: #fff;
-    background: #2e7d32;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    /* See-through, so the balance under it stays readable; the + stays solid white. */
+    background: rgba(46, 125, 50, 0.55);
+    -webkit-backdrop-filter: blur(3px);
+    backdrop-filter: blur(3px);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
   }
 
   .no-account #fab,

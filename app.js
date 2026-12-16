@@ -6,7 +6,7 @@ const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.2.0";
+const APP_VERSION = "0.3.0";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Future (F) until it is Reconciled (R); blank is not allowed.
@@ -152,19 +152,11 @@ function reloadIfIdle() {
 }
 
 async function reload() {
-  const store = db.transaction(SETTINGS).objectStore(SETTINGS);
-  const [list, cats, notes] = await Promise.all([
-    request(db.transaction(ACCOUNTS).objectStore(ACCOUNTS).getAll()),
-    request(store.get("showCategories")),
-    request(store.get("showNotes")),
-  ]);
+  const list = await request(db.transaction(ACCOUNTS).objectStore(ACCOUNTS).getAll());
   accounts = list;
   sortAccounts();
-  showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
-  showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
   const scroll = document.querySelector(".scroll").scrollTop;
   await openAccount(account?.id, { keepPlace: true });
-  showColumns();
   document.querySelector(".scroll").scrollTop = scroll;
 }
 
@@ -258,18 +250,13 @@ const TAB_ACCOUNT_KEY = "vanilla-register.account";
 async function start() {
   db = await openDb();
   const store = db.transaction(SETTINGS).objectStore(SETTINGS);
-  const [list, current, cats, notes] = await Promise.all([
+  const [list, current] = await Promise.all([
     request(db.transaction(ACCOUNTS).objectStore(ACCOUNTS).getAll()),
     request(store.get("currentAccount")),
-    request(store.get("showCategories")),
-    request(store.get("showNotes")),
   ]);
   accounts = list;
   sortAccounts();
   await migrateLegacy();
-  showCategories = typeof cats === "boolean" ? cats : OPTIONAL_COLUMNS.showCategories.initial;
-  showNotes = typeof notes === "boolean" ? notes : OPTIONAL_COLUMNS.showNotes.initial;
-  showColumns();
   await openAccount(sessionStorage.getItem(TAB_ACCOUNT_KEY) || current);
   if (typeof startSync === "function") await startSync(); // sync.js may still be loading; it starts itself then
 }
@@ -645,51 +632,6 @@ function startTitleEdit() {
   input.addEventListener("blur", () => finish(true).catch(fail));
 }
 
-// Optional columns, switched from the settings menu. Each choice is saved under its key in the settings store.
-const OPTIONAL_COLUMNS = {
-  showCategories: { item: "menu-categories", hiddenClass: "hide-categories", initial: true },
-  showNotes: { item: "menu-notes", hiddenClass: "hide-notes", initial: true },
-};
-let showCategories = OPTIONAL_COLUMNS.showCategories.initial;
-let showNotes = OPTIONAL_COLUMNS.showNotes.initial;
-
-function showColumns() {
-  const on = { showCategories, showNotes };
-  for (const [key, col] of Object.entries(OPTIONAL_COLUMNS)) {
-    document.body.classList.toggle(col.hiddenClass, !on[key]);
-    $(col.item).classList.toggle("current", on[key]);
-    $(col.item).setAttribute("aria-checked", String(on[key]));
-  }
-  sizeNotes();
-}
-
-// Payee and Notes share what the fixed-width columns leave: equally while Category shows. With Category
-// hidden, the room it gave up goes 2:1 to Payee and Notes; with Notes hidden, Payee takes it all.
-// CSS cannot say this (a fixed-layout table ignores widths that mix % and rem), so Notes gets a width here.
-function sizeNotes() {
-  const notes = document.querySelector("#register th.notes");
-  notes.style.width = "";
-  if (showCategories || !showNotes) return;
-  const category = document.querySelector("#register th.category");
-  const payee = document.querySelector("#register th.payee");
-  // The width Category takes when shown: its CSS width plus padding and border.
-  const style = getComputedStyle(category);
-  const freed = parseFloat(style.width) + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth);
-  const shared = payee.offsetWidth + notes.offsetWidth; // both auto now, so this is all the room left
-  const notesCol = (shared - freed) / 2 + freed / 3;
-  const pad = notes.offsetWidth - parseFloat(getComputedStyle(notes).width);
-  notes.style.width = Math.round(notesCol - pad) + "px";
-}
-
-window.addEventListener("resize", sizeNotes);
-
-async function toggleColumn(key) {
-  const value = key === "showNotes" ? (showNotes = !showNotes) : (showCategories = !showCategories);
-  render(); // checkpoint rows span the columns showing
-  showColumns();
-  await write((store) => store.put(value, key), SETTINGS);
-}
-
 function toCents(value) {
   const n = parseFloat(value);
   return Number.isFinite(n) ? Math.round(n * 100) : 0;
@@ -800,20 +742,51 @@ function fillSuggestions(listId, field, minCount = 2) {
 
 function refreshSuggestions() {
   fillSuggestions("payee-list", "payee");
+  // The other accounts come first among payees, marked as transfers: picking one makes the entry a transfer,
+  // so the category never has to be set before the payee.
+  const others = accounts.filter((a) => a !== account);
+  const names = new Set(others.map((a) => a.name.trim().toLowerCase()));
+  const plain = [...$("payee-list").options].filter((o) => !names.has(o.value.trim().toLowerCase()));
+  $("payee-list").replaceChildren(...others.map((a) => new Option("⇄ Transfer", a.name)), ...plain);
   fillSuggestions("notes-list", "notes");
   fillSuggestions("category-list", "category", 1);
-  const others = accounts.filter((a) => a !== account);
   $("account-list").replaceChildren(...others.map((a) => new Option(a.name)));
   if (others.length && ![...$("category-list").options].some((o) => isTransferCategory(o.value)))
     $("category-list").append(new Option(TRANSFER));
 }
 
-// While the category is Transfer, the payee field suggests the other accounts.
-function wireTransferPayee(category, payee) {
+// While the category is Transfer, the payee field suggests the other accounts. Setting Transfer after a payee
+// was typed fits that payee to an account: the one account it starts, or the accounts it starts left to pick
+// from, or, if it starts none, the text moves to Notes and the payee waits for an account.
+function wireTransferPayee(category, payee, notes) {
   const sync = () => payee.setAttribute("list", isTransferCategory(category.value) ? "account-list" : "payee-list");
-  category.addEventListener("input", sync);
-  category.addEventListener("change", sync);
+  const settled = () => {
+    sync();
+    if (isTransferCategory(category.value)) fitPayeeToAccount(payee, notes);
+  };
+  category.addEventListener("input", (ev) => {
+    if (ev.inputType === "insertReplacementText" || ev.inputType === undefined) settled(); // picked from the list
+    else sync();
+  });
+  category.addEventListener("change", settled);
   sync();
+}
+
+function fitPayeeToAccount(payee, notes) {
+  const text = payee.value.trim();
+  if (!text || otherAccountNamed(text)) return;
+  const key = text.toLowerCase();
+  const starts = accounts.filter((a) => a !== account && a.name.trim().toLowerCase().startsWith(key));
+  if (starts.length === 1) {
+    payee.value = starts[0].name;
+    return;
+  }
+  if (!starts.length) {
+    notes.value = notes.value.trim() ? `${notes.value.trim()}; ${text}` : text;
+    payee.value = "";
+    flashStatus(`Moved "${text}" to Notes: pick the account for this transfer`);
+  }
+  payee.focus(); // the account list, narrowed to what was typed when several accounts start with it
 }
 
 // Picking a known payee fills the amount, notes and category from the latest entry with it, only where still empty:
@@ -925,7 +898,7 @@ function render() {
       payeeCell.firstChild.setAttribute("list", "payee-list");
       notesCell.firstChild.setAttribute("list", "notes-list");
       payeeCell.firstChild.autocomplete = "off";
-      wireTransferPayee(categoryCell.firstChild, payeeCell.firstChild);
+      wireTransferPayee(categoryCell.firstChild, payeeCell.firstChild, notesCell.firstChild);
       notesCell.firstChild.autocomplete = "off";
       wireAutofill(payeeCell.firstChild, debitCell.firstChild, creditCell.firstChild, notesCell.firstChild, categoryCell.firstChild, e.id);
       tr.append(
@@ -981,7 +954,6 @@ function render() {
 
   setAmount($("current-balance"), current);
   setAmount($("future-balance"), balance);
-  sizeNotes(); // the rows may have brought in a scrollbar, narrowing the table
   refreshSuggestions();
 
   const due = entries.filter((e) => e.date <= today && e.status === "F").length;
@@ -1016,30 +988,20 @@ function render() {
 
 // ── Copy to clipboard ───────────────────────────────────────────────────────
 
-// Category and Notes are copied only while their columns are shown.
 function copyColumns() {
-  return [
-    "Date",
-    "Payee",
-    ...(showCategories ? ["Category"] : []),
-    "Debit",
-    "Credit",
-    "Balance",
-    "Status",
-    ...(showNotes ? ["Notes"] : []),
-  ];
+  return ["Date", "Payee", "Category", "Debit", "Credit", "Balance", "Status", "Notes"];
 }
 
 function copyValues(r, amount) {
   return [
     r.date,
     r.payee,
-    ...(showCategories ? [r.category ?? ""] : []),
+    r.category ?? "",
     r.debit ? amount(r.debit) : "",
     r.credit ? amount(r.credit) : "",
     amount(r.balance),
     r.status,
-    ...(showNotes ? [r.notes ?? ""] : []),
+    r.notes ?? "",
   ];
 }
 
@@ -1067,8 +1029,7 @@ function formatCopy(rows, format, header) {
     ...(header ? [copyColumns()] : []),
     ...rows.map((r) => copyValues(r, formatCents)),
   ];
-  const first = showCategories ? 3 : 2;
-  const right = new Set([first, first + 1, first + 2]); // amounts line up on the right
+  const right = new Set([3, 4, 5]); // amounts line up on the right
   const widths = copyColumns().map((_, c) => Math.max(...table.map((row) => row[c].length)));
   return (
     table
@@ -1320,7 +1281,7 @@ function checkpointRow(r) {
   tr.className = "checkpoint" + (r.changes.length || r.off ? " drift" : "");
   const td = document.createElement("td");
   // Span only the columns showing: a span past them adds a phantom column that takes room from Payee.
-  td.colSpan = 6 + showCategories + showNotes;
+  td.colSpan = 8;
   const line = document.createElement("div");
   line.className = "cp-line";
   const label = document.createElement("span");
@@ -1655,7 +1616,7 @@ function monthRow(date) {
   const tr = document.createElement("tr");
   tr.className = "month";
   const td = document.createElement("td");
-  td.colSpan = 6 + showCategories + showNotes;
+  td.colSpan = 8;
   td.textContent = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
   tr.append(td);
   return tr;
@@ -1821,7 +1782,7 @@ function sheetMoveList() {
 for (const b of $("sh-type").children) b.addEventListener("click", () => setSheetType(b.value));
 for (const b of $("sh-status").children) b.addEventListener("click", () => setSheetStatus(b.value));
 wireAutofill($("sh-payee"), sheetDebit, sheetCredit, $("sh-notes"), $("sh-category"), () => sheetEntry?.id);
-wireTransferPayee($("sh-category"), $("sh-payee"));
+wireTransferPayee($("sh-category"), $("sh-payee"), $("sh-notes"));
 $("sheet-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
   saveSheet().catch(fail);
@@ -2012,12 +1973,6 @@ $("import-file").addEventListener("change", () => {
   const file = $("import-file").files[0];
   if (file) importRegister(file).catch(fail);
 });
-for (const [key, col] of Object.entries(OPTIONAL_COLUMNS)) {
-  $(col.item).addEventListener("click", () => {
-    closeRowMenu();
-    toggleColumn(key).catch(fail);
-  });
-}
 $("menu-about").addEventListener("click", () => {
   closeRowMenu();
   $("about-version").textContent = APP_VERSION;
@@ -2033,7 +1988,7 @@ setIcon($("reset"), "cancel", "Clear");
 $("reset").addEventListener("click", () => resetNewEntry());
 pairAmounts($("in-debit"), $("in-credit"));
 wireAutofill($("in-payee"), $("in-debit"), $("in-credit"), $("in-notes"), $("in-category"));
-wireTransferPayee($("in-category"), $("in-payee"));
+wireTransferPayee($("in-category"), $("in-payee"), $("in-notes"));
 document.querySelector(".scroll").addEventListener("scroll", closeRowMenu);
 $("add").addEventListener("click", () => addEntry().catch(fail));
 $("new-entry").addEventListener("keydown", (ev) => {

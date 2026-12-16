@@ -292,10 +292,6 @@ td.status { text-align: center; }
 /* Debit, Credit and Balance hold a 7-figure amount, "-9,999,999.99", without growing. */
 #register th.num { width: 7.5rem; }
 
-/* Settings → Show Categories; hidden cells keep their place, so column numbers never shift. */
-.hide-categories .category,
-.hide-notes .notes { display: none; }
-
 tfoot td {
   background: #f0eee9;
 }

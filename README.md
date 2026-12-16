@@ -13,7 +13,6 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 - Keeps a running balance, plus a **Current Balance** (entries up to today) and a **Future Balance** (all entries).
 - Each entry is **F** (future, not yet reconciled) or **R** (reconciled). Past entries still marked F are flagged, and the status bar counts them.
 - Quick entry: Payee and Notes suggest anything used twice or more, in any account. Picking a payee fills in its last amount, notes and category, from this account first.
-- Optional columns: the gear (⚙) menu shows or hides Category and Notes. Payee takes the room a hidden column leaves.
 
 **Rows**
 
@@ -24,7 +23,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 **Accounts and transfers**
 
 - Click the account name for every account with its balance, plus New account, Rename and Delete account.
-- A transfer is an entry with the category Transfer and another account as its payee (typing an account's name fills in Transfer). The opposite entry appears in that account, and the two stay in step: date, amount, status and notes change on both, and a delete removes both.
+- A transfer is an entry with the category Transfer and another account as its payee (the other accounts come first in Payee's suggestions, marked ⇄ Transfer, and picking one fills in Transfer; setting Transfer after typing a payee fits it to the account it starts, or moves it to Notes). The opposite entry appears in that account, and the two stay in step: date, amount, status and notes change on both, and a delete removes both.
 
 ![Vanilla Register on a phone: the register as cards, and the edit sheet](docs/screenshot-mobile.png)
 

@@ -1,6 +1,6 @@
 {
   "name": "Vanilla Register",
-  "short_name": "Register",
+  "short_name": "Vanilla Register",
   "description": "A plain checkbook register. Everything stays in your browser.",
   "start_url": "./",
   "scope": "./",

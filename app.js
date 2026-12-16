@@ -6,13 +6,13 @@ const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.3.0";
+const APP_VERSION = "0.4.0";
 const DEFAULT_ACCOUNT = "Checking";
 
-// Every entry is Future (F) until it is Reconciled (R); blank is not allowed.
+// Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
 const STATUSES = [
   ["R", "Reconciled"],
-  ["F", "Future"],
+  ["F", "Follow Up"],
 ];
 const DEFAULT_STATUS = "F";
 
@@ -1579,7 +1579,7 @@ function nextMonth(date) {
 }
 
 // Copy an entry into the new-entry row, not saved until Add: dated today with the same status, or with
-// nextMonth, a month after the original and Future (a payment that has not happened yet).
+// nextMonth, a month after the original and Follow Up (a payment that has not happened yet).
 function duplicateEntry(entry, { nextMonth: ahead = false } = {}) {
   const copy = {
     ...entry,
@@ -1662,15 +1662,54 @@ function showSelectBar() {
   $("select-count").textContent = `${selectedIds.size} selected`;
 }
 
-// A sideways swipe on a card flips it between F and R, in either direction. Past a third of the card (at most
-// 120px) the chip shows the status it will take, and letting go there sets it; short of that the card slides back.
+// A sideways swipe on a card flips it between F and R, in either direction. As the card slides, a panel under it
+// shows in the uncovered space what letting go will do (✓ Reconciled or Follow Up): pale short of the threshold,
+// full colour past it (a third of the card, at most 120px), with a short vibration where the phone has one.
+// Letting go past it sets the status; either way the card slides back into place.
 // Vertical moves stay scrolling (touch-action: pan-y in style.css).
 let swipe = null; // { x, y, active, ready } for the touch in progress
+const STATUS_LABEL = { R: "✓ Reconciled", F: "Follow Up" };
 
-function endSwipe(tr) {
-  tr.classList.remove("swiping", "swipe-ready", "swipe-to-R", "swipe-to-F");
+// One panel serves every card: it sits behind the card being swiped, at that card's place on screen.
+function swipePanel() {
+  let panel = $("swipe-panel");
+  if (!panel) {
+    panel = document.createElement("div");
+    panel.id = "swipe-panel";
+    panel.append(document.createElement("span"));
+    document.body.append(panel);
+  }
+  return panel;
+}
+
+function showSwipePanel(tr, next) {
+  const panel = swipePanel();
+  const box = tr.getBoundingClientRect();
+  Object.assign(panel.style, { top: box.top + "px", left: box.left + "px", width: box.width + "px", height: box.height + "px" });
+  panel.className = "to-" + next;
+  panel.firstChild.textContent = STATUS_LABEL[next];
+  panel.hidden = false;
+}
+
+function moveSwipe(tr, dx, ready) {
+  tr.style.transform = `translateX(${dx}px)`;
+  const panel = swipePanel();
+  panel.classList.toggle("from-left", dx > 0); // the label sits on the side the card has uncovered
+  panel.classList.toggle("ready", ready);
+}
+
+// Slide the card home, then put everything back. done runs once it is in place.
+function endSwipe(tr, done = () => {}) {
+  tr.style.transition = "transform 0.18s ease-out";
   tr.style.transform = "";
-  tr.querySelector("td.status").textContent = tr.dataset.status;
+  setTimeout(() => {
+    tr.style.transition = "";
+    tr.classList.remove("swiping");
+    tr.querySelector("td.status").textContent = tr.dataset.status;
+    const panel = $("swipe-panel");
+    if (panel) panel.hidden = true;
+    done();
+  }, 190);
 }
 
 function wireTouch(tr, e) {
@@ -1698,12 +1737,14 @@ function wireTouch(tr, e) {
         if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) return void (swipe = null); // scrolling
         if (Math.abs(dx) < 12) return;
         swipe.active = true;
-        tr.classList.add("swiping", "swipe-to-" + next);
+        tr.classList.add("swiping");
+        showSwipePanel(tr, next);
       }
-      swipe.ready = Math.abs(dx) > Math.min(120, tr.offsetWidth / 3);
-      tr.style.transform = `translateX(${dx}px)`;
-      tr.classList.toggle("swipe-ready", swipe.ready);
-      tr.querySelector("td.status").textContent = swipe.ready ? next : e.status;
+      const ready = Math.abs(dx) > Math.min(120, tr.offsetWidth / 3);
+      if (ready && !swipe.ready) navigator.vibrate?.(15);
+      swipe.ready = ready;
+      moveSwipe(tr, dx, ready);
+      tr.querySelector("td.status").textContent = ready ? next : e.status;
     },
     { passive: true }
   );
@@ -1715,8 +1756,10 @@ function wireTouch(tr, e) {
       const set = swipe.ready;
       swipe = null;
       longPressAt = Date.now(); // the tap check below ignores the click a swipe can leave behind
-      endSwipe(tr);
-      if (set) setStatus([e], next).then(() => flashStatus(`${e.payee}: ${next === "R" ? "Reconciled" : "Follow Up"}`)).catch(fail);
+      if (set) tr.dataset.status = next; // the chip keeps the new letter as the card slides home
+      endSwipe(tr, () => {
+        if (set) setStatus([e], next).then(() => flashStatus(`${e.payee}: ${STATUS_LABEL[next].replace("✓ ", "")}`)).catch(fail);
+      });
     },
     { passive: true }
   );

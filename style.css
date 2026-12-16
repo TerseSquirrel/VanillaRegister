@@ -844,23 +844,44 @@ tbody tr.cp-changed td:first-child {
     box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
   }
 
-  #register tbody tr.swipe-ready.swipe-to-R {
-    background: #e4efe2;
+  #register tbody tr.swiping {
+    background: #fbfaf7; /* opaque, so the panel shows only where the card has moved away */
   }
 
-  #register tbody tr.swipe-ready.swipe-to-F {
-    background: #fbf0cf;
+  /* What letting go will do, under the card being swiped (app.js showSwipePanel). */
+  #swipe-panel {
+    position: fixed;
+    z-index: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding: 0 1.2rem;
+    box-sizing: border-box;
+    font-weight: 700;
+    font-size: 0.95rem;
+    transition: background-color 0.12s, color 0.12s;
   }
 
-  #register tbody tr.swipe-ready.swipe-to-R td.status {
-    color: #fff;
-    background: #2e7d32;
+  #swipe-panel[hidden] {
+    display: none;
   }
 
-  #register tbody tr.swipe-ready.swipe-to-F td.status {
-    color: #5c4500;
-    background: #f6dc95;
+  #swipe-panel.from-left {
+    justify-content: flex-start;
   }
+
+  #swipe-panel span {
+    transition: transform 0.12s;
+  }
+
+  #swipe-panel.ready span {
+    transform: scale(1.15);
+  }
+
+  #swipe-panel.to-R { background: #e4efe2; color: #7c9a78; }
+  #swipe-panel.to-R.ready { background: #2e7d32; color: #fff; }
+  #swipe-panel.to-F { background: #fbf0cf; color: #a08a40; }
+  #swipe-panel.to-F.ready { background: #e8a900; color: #3d2e00; }
 
   /* The status is a chip; it changes in the sheet, a sideways swipe, or Actions while picking several. */
   #register td.status {

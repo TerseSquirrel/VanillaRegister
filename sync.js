@@ -25,6 +25,27 @@ const SYNC_POLL = 30000; // while on screen
 // Saved in settings as "sync": { fileId, version, base }; null when not connected.
 let syncState = null;
 let driveToken = null; // { value, expires }
+
+// Google's token is kept in this tab's sessionStorage too, so a reload carries on syncing with no tap. It only
+// reaches this app's hidden Drive folder, lasts at most an hour, and the browser drops it when the tab closes.
+const TOKEN_KEY = "vanilla-register-drive-token";
+
+function setDriveToken(token) {
+  driveToken = token;
+  try {
+    if (token) sessionStorage.setItem(TOKEN_KEY, JSON.stringify(token));
+    else sessionStorage.removeItem(TOKEN_KEY);
+  } catch {} // storage switched off: the token lives in memory only
+}
+
+function savedDriveToken() {
+  try {
+    const token = JSON.parse(sessionStorage.getItem(TOKEN_KEY));
+    return token?.value && Date.now() < token.expires ? token : null;
+  } catch {
+    return null;
+  }
+}
 let tokenClient = null;
 let syncTimer = null;
 let syncRunning = null; // the sync in flight
@@ -137,7 +158,7 @@ async function getDriveToken() {
       scope: DRIVE_SCOPE,
       callback: (res) => {
         if (res.error) return reject(new Error(res.error_description || res.error));
-        driveToken = { value: res.access_token, expires: Date.now() + (Number(res.expires_in) || 3600) * 1000 - 60000 };
+        setDriveToken({ value: res.access_token, expires: Date.now() + (Number(res.expires_in) || 3600) * 1000 - 60000 });
         resolve();
       },
       error_callback: (err) => reject(new Error(err?.message || err?.type || "Google sign-in was closed.")),
@@ -162,7 +183,7 @@ async function drive(url, options = {}) {
     throw new Offline(); // no answer at all: no network, or a network with no way out
   }
   if (res.status === 401) {
-    driveToken = null;
+    setDriveToken(null);
     throw new ReconnectNeeded();
   }
   if (!res.ok) throw new Error(`Google Drive said ${res.status} ${res.statusText}`);
@@ -284,12 +305,13 @@ function scheduleSync(delay = SYNC_DELAY) {
 
 localChanged = () => scheduleSync();
 
-// Closing the page with a change that has not reached Drive yet: ask first. The change is safe in this browser
-// either way, and goes up the next time this browser syncs.
-// Offline there is nothing a sync could do, so no warning then.
+// Leaving the page with a change Drive does not have yet. With a token, no warning: a sync starts now, and if the
+// page goes before it finishes, a reload in this tab picks the same token back up and finishes it. Without one
+// (Google wants a tap), warn: the change is safe here but will not reach Drive until someone taps. Offline, or with
+// sync never connected, there is nothing to warn about.
 window.addEventListener("beforeunload", (ev) => {
   if (!syncState || changeCount === syncedCount || syncStatus === "offline") return;
-  syncNow();
+  if (haveToken()) return void syncNow();
   ev.preventDefault();
   ev.returnValue = "";
 });
@@ -417,7 +439,7 @@ function tokenReady() {
 
 syncChannel?.addEventListener("message", ({ data }) => {
   if (data?.type === "token") {
-    driveToken = data.token;
+    setDriveToken(data.token);
     if (syncState) syncNow();
   } else if (data?.type === "dismissed") {
     promptDismissed = true;
@@ -508,7 +530,7 @@ async function connectDrive() {
 async function disconnectDrive() {
   if (!confirm("Stop syncing this browser with Google Drive? Everything stays here, and the copy in Drive is kept.")) return;
   if (driveToken && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(driveToken.value, () => {});
-  driveToken = null;
+  setDriveToken(null);
   syncState = null;
   clearTimeout(syncTimer);
   await saveSyncState();
@@ -524,6 +546,11 @@ async function startSync() {
   if (!syncState) return;
   // Changes saved on an earlier visit that never reached Drive still count as waiting.
   if (syncState.base && !sameData(await localSnapshot(), syncState.base)) changeCount++;
+  const saved = savedDriveToken(); // a reload in the same tab keeps going without a tap
+  if (saved) {
+    driveToken = saved;
+    return syncNow();
+  }
   showSync("reconnect");
   await needTap(); // a new page has no token: ask for the tap, or say it is offline
 }

@@ -640,6 +640,18 @@ tbody tr.cp-changed td:first-child {
   display: none;
 }
 
+/* Between today and the future entries (app.js todayRow). */
+#register tbody tr.today-line td {
+  padding: 0.05rem 0.6rem;
+  background: #2e7d32;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 1.5;
+}
+
 @media (max-width: 700px) {
   body {
     padding: 0;
@@ -729,7 +741,7 @@ tbody tr.cp-changed td:first-child {
     display: none;
   }
 
-  #register tbody tr:not(.checkpoint):not(.month) {
+  #register tbody tr:not(.checkpoint):not(.month):not(.today-line) {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -771,7 +783,7 @@ tbody tr.cp-changed td:first-child {
   }
 
   /* Top line: payee, then the two number columns; a break; then date, category and status. */
-  #register tbody tr:not(.checkpoint):not(.month)::after {
+  #register tbody tr:not(.checkpoint):not(.month):not(.today-line)::after {
     content: "";
     order: 4;
     flex-basis: 100%;
@@ -913,8 +925,20 @@ tbody tr.cp-changed td:first-child {
 
   #register tbody tr.checkpoint,
   #register tbody tr.checkpoint td,
-  #register tbody tr.month {
+  #register tbody tr.month,
+  #register tbody tr.today-line,
+  #register tbody tr.today-line td {
     display: block;
+  }
+
+  /* Full width: no card padding or edge, which the cards above and below keep. */
+  #register tbody tr.today-line {
+    padding: 0;
+    border: 0;
+  }
+
+  #register tbody tr.today-line td {
+    padding: 0.15rem 1rem;
   }
 
   #register tbody tr.checkpoint td {

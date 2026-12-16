@@ -6,7 +6,7 @@ const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.4.0";
+const APP_VERSION = "0.5.0";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -860,7 +860,13 @@ function render() {
 
   const mobile = isMobile();
   let month = "";
+  let todayShown = false;
   entries.forEach((e, index) => {
+    // A Today bar sits between the last entry dated today or earlier and the first future one.
+    if (!todayShown && e.date > today) {
+      todayShown = true;
+      tbody.append(todayRow());
+    }
     // On a phone the cards are grouped under month headings, so each card shows a short date.
     if (mobile && e.date.slice(0, 7) !== month) {
       month = e.date.slice(0, 7);
@@ -1611,6 +1617,17 @@ function shortDate(date) {
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+function todayRow() {
+  const tr = document.createElement("tr");
+  tr.className = "today-line";
+  const td = document.createElement("td");
+  td.colSpan = 8;
+  const day = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  td.textContent = `Today · ${day} · upcoming below`;
+  tr.append(td);
+  return tr;
+}
+
 function monthRow(date) {
   const [y, m] = date.split("-").map(Number);
   const tr = document.createElement("tr");
@@ -2006,6 +2023,36 @@ function openRowMenu(list, x, y) {
 }
 
 document.addEventListener("click", closeRowMenu);
+
+// A click or tap away from an open menu only closes it: the row under the pointer is not selected, opened or
+// edited, and a long press or swipe that starts there does nothing either.
+const MENU_PARTS = ".menu, #settings, #account-button";
+let dismissing = false;
+let dismissUntil = 0; // the second press of a double-click belongs to the same gesture
+document.addEventListener(
+  "pointerdown",
+  (ev) => {
+    if (dismissing && Date.now() < dismissUntil) return void ev.stopImmediatePropagation();
+    const open = ["row-menu", "settings-menu", "account-menu"].some((id) => !$(id).hidden);
+    dismissing = open && !ev.target.closest?.(MENU_PARTS);
+    if (!dismissing) return;
+    dismissUntil = Date.now() + 500;
+    closeRowMenu();
+    ev.stopImmediatePropagation();
+  },
+  true
+);
+for (const type of ["mousedown", "touchstart", "touchmove", "touchend", "click", "dblclick", "contextmenu"]) {
+  document.addEventListener(
+    type,
+    (ev) => {
+      if (!dismissing) return;
+      ev.stopImmediatePropagation();
+      if (type === "click" || type === "dblclick" || type === "mousedown") ev.preventDefault();
+    },
+    { capture: true, passive: false }
+  );
+}
 document.addEventListener("contextmenu", (ev) => {
   if (!ev.target.closest("#entries tr:not(.editing)")) closeRowMenu();
 });

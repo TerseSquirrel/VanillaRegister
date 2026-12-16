@@ -7,7 +7,11 @@
 //
 // Syncs run a few seconds after a change, when the page is hidden or comes back, and every 30 seconds while it
 // is on screen. A browser-only app gets no refresh token: Google's access token lasts about an hour, and getting
-// a new one needs a tap, so the status bar then shows "Tap to sync".
+// a new one needs a tap. So when a connected page opens, or the token runs out and the user next makes a change
+// or comes back to the page, a popup asks them to start syncing. "Not now" stops the asking until the next page
+// open, leaving "Tap to sync" in the status bar. With no internet, a popup says so once per offline stretch,
+// changes wait here, and the browser's "online" event (or a return to the page) picks syncing back up.
+// Open tabs share one token and one popup.
 //
 // The OAuth client id is in index.html (<meta name="google-client-id">); with none there, sync is not offered.
 
@@ -30,6 +34,12 @@ let changeCount = 0; // changes saved here since the page opened
 let syncedCount = 0; // how many of them the last finished sync carried up
 let syncStatus = ""; // "", "syncing", "synced", "reconnect", "error"
 let lastSynced = null;
+let promptDismissed = false; // "Not now" on this page: no more asking until the next page open
+let offlineNoticed = false; // the offline popup was shown in this offline stretch
+let prompting = false;
+let tokenAttempt = null; // the sign-in a "Start syncing" click began
+// Open tabs of this browser share Google's token and the answer to the popup.
+const syncChannel = "BroadcastChannel" in window ? new BroadcastChannel("vanilla-register-sync") : null;
 
 function driveClientId() {
   return document.querySelector('meta[name="google-client-id"]')?.content.trim() ?? "";
@@ -141,10 +151,16 @@ function haveToken() {
 }
 
 class ReconnectNeeded extends Error {}
+class Offline extends Error {}
 
 async function drive(url, options = {}) {
   if (!haveToken()) throw new ReconnectNeeded();
-  const res = await fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${driveToken.value}` } });
+  let res;
+  try {
+    res = await fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${driveToken.value}` } });
+  } catch {
+    throw new Offline(); // no answer at all: no network, or a network with no way out
+  }
   if (res.status === 401) {
     driveToken = null;
     throw new ReconnectNeeded();
@@ -214,7 +230,8 @@ function syncNow() {
   clearTimeout(syncTimer);
   syncRunning = runSync()
     .catch((err) => {
-      if (err instanceof ReconnectNeeded) return showSync("reconnect");
+      if (err instanceof ReconnectNeeded) return needTap();
+      if (err instanceof Offline) return goOffline(true);
       console.error(err);
       showSync("error", err.message);
     })
@@ -254,6 +271,7 @@ async function runSync() {
   Object.assign(syncState, { version: newVersion, base: merged });
   await saveSyncState();
   syncedCount = carried;
+  offlineNoticed = false;
   showSync("synced");
 }
 
@@ -268,8 +286,9 @@ localChanged = () => scheduleSync();
 
 // Closing the page with a change that has not reached Drive yet: ask first. The change is safe in this browser
 // either way, and goes up the next time this browser syncs.
+// Offline there is nothing a sync could do, so no warning then.
 window.addEventListener("beforeunload", (ev) => {
-  if (!syncState || changeCount === syncedCount) return;
+  if (!syncState || changeCount === syncedCount || syncStatus === "offline") return;
   syncNow();
   ev.preventDefault();
   ev.returnValue = "";
@@ -278,10 +297,135 @@ window.addEventListener("beforeunload", (ev) => {
 document.addEventListener("visibilitychange", () => {
   if (!syncState) return;
   if (document.hidden) {
-    if (syncTimer) syncNow(); // a change still waiting to go up
-  } else {
+    if (syncTimer && haveToken()) syncNow(); // a change still waiting to go up
+  } else if (haveToken()) {
     syncNow();
+  } else {
+    needTap(); // back on the page with no token: ask, unless told "Not now"
   }
+});
+
+window.addEventListener("online", () => {
+  if (!syncState) return;
+  offlineNoticed = false;
+  if (haveToken()) syncNow();
+  else needTap();
+});
+window.addEventListener("offline", () => {
+  if (syncState) showSync("offline");
+});
+
+// ── Asking to sync ──────────────────────────────────────────────────────────
+
+// Is Google reachable? navigator.onLine only knows about a network, not whether it leads anywhere, so this asks
+// Google itself. Any answer counts, even "who are you": only no answer within a few seconds means offline.
+async function reachable() {
+  if (!navigator.onLine) return false;
+  try {
+    await Promise.race([
+      fetch(`${DRIVE_API}/about?fields=kind`, { mode: "no-cors", cache: "no-store" }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 5000)),
+    ]);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// Sync is on but has no token: online, ask to start; offline, say so.
+async function needTap() {
+  if (!syncState) return;
+  if (!(await reachable())) return goOffline(true);
+  offlineNoticed = false;
+  showSync("reconnect");
+  promptStart();
+}
+
+function goOffline(notice) {
+  showSync("offline");
+  if (notice && !offlineNoticed && canPrompt()) {
+    offlineNoticed = true;
+    askSync("offline");
+  }
+}
+
+function canPrompt() {
+  return !document.hidden && !document.querySelector("dialog[open]");
+}
+
+// One tab at a time shows the popup; other tabs hear the outcome over syncChannel.
+function promptLock(body) {
+  if (!navigator.locks) return body();
+  return navigator.locks.request("vanilla-register-sync-prompt", { ifAvailable: true }, (lock) => lock && body());
+}
+
+async function promptStart() {
+  if (promptDismissed || prompting || haveToken() || !canPrompt() || !driveClientId()) return;
+  prompting = true;
+  try {
+    await promptLock(async () => {
+      loadGoogle().catch(() => {}); // ready before the click, so Google's window opens from it
+      let kind = "start";
+      for (;;) {
+        const answer = await askSync(kind);
+        if (answer === "shared") return; // another tab got a token, or was told "Not now"
+        if (answer !== "go") return dismissPrompt();
+        try {
+          await tokenAttempt;
+          return tokenReady();
+        } catch (err) {
+          if (kind === "retry") {
+            dismissPrompt();
+            return showSync("reconnect", err.message);
+          }
+          kind = "retry";
+        }
+      }
+    });
+  } finally {
+    prompting = false;
+  }
+}
+
+const PROMPT_TEXT = {
+  start: "Sync with Google Drive? Google asks for a tap each time the register opens, and about once an hour.",
+  retry: "Google sign-in didn't finish. Try again?",
+  offline: "You're working offline. Changes are saved here and will sync the next time you're online.",
+};
+
+function askSync(kind) {
+  const d = $("sync-prompt");
+  $("sync-prompt-text").textContent = PROMPT_TEXT[kind];
+  $("sync-prompt-go").hidden = kind === "offline";
+  $("sync-prompt-go").textContent = kind === "retry" ? "Try again" : "Start syncing";
+  $("sync-prompt-later").textContent = kind === "offline" ? "OK" : "Not now";
+  d.returnValue = "";
+  d.showModal();
+  return new Promise((resolve) => d.addEventListener("close", () => resolve(d.returnValue), { once: true }));
+}
+
+function dismissPrompt() {
+  promptDismissed = true;
+  syncChannel?.postMessage({ type: "dismissed" });
+}
+
+// A token arrived here: share it with the other tabs and sync.
+function tokenReady() {
+  syncChannel?.postMessage({ type: "token", token: driveToken });
+  syncNow();
+}
+
+syncChannel?.addEventListener("message", ({ data }) => {
+  if (data?.type === "token") {
+    driveToken = data.token;
+    if (syncState) syncNow();
+  } else if (data?.type === "dismissed") {
+    promptDismissed = true;
+  } else {
+    return;
+  }
+  const d = $("sync-prompt");
+  if (d.open && $("sync-prompt-go").hidden === false) d.close("shared");
 });
 
 setInterval(() => {
@@ -305,14 +449,25 @@ function showSync(status, detail = "") {
       ? "Tap to sync"
       : status === "error"
       ? "Sync failed: tap to retry"
+      : status === "offline"
+      ? "Offline: changes saved here"
       : "";
-  el.title = detail || (status === "reconnect" ? "Google asks for a tap about once an hour before syncing again" : "");
+  el.title =
+    detail ||
+    (status === "reconnect"
+      ? "Google asks for a tap about once an hour before syncing again"
+      : status === "offline"
+      ? "Changes sync the next time this device is online"
+      : "");
   if ($("sync-dialog").open) fillSyncDialog();
 }
 
 async function reconnect() {
   try {
-    if (!haveToken()) await getDriveToken();
+    if (!haveToken()) {
+      await getDriveToken();
+      return tokenReady();
+    }
     await syncNow();
   } catch (err) {
     showSync("reconnect", err.message);
@@ -325,7 +480,11 @@ function fillSyncDialog() {
     ? "Google Drive sync is not set up on this site yet."
     : syncState
     ? `Syncing with Google Drive. ${
-        syncStatus === "reconnect" ? "Google needs a tap to keep going." : lastSynced ? `Last synced at ${lastSynced.toLocaleTimeString()}.` : ""
+        syncStatus === "reconnect"
+          ? "Google needs a tap to keep going."
+          : syncStatus === "offline"
+          ? "Offline: changes will sync the next time you're online."
+          : lastSynced ? `Last synced at ${lastSynced.toLocaleTimeString()}.` : ""
       }`
     : "Keep this register in step on every device you use: it is saved in a hidden folder of your own Google Drive that only this app can see. Each device asks Google for permission once.";
   $("sync-connect").hidden = !configured || !!syncState;
@@ -342,7 +501,7 @@ async function connectDrive() {
   }
   syncState = { fileId: null, version: null, base: null };
   await saveSyncState();
-  await syncNow();
+  tokenReady();
   fillSyncDialog();
 }
 
@@ -363,9 +522,10 @@ async function startSync() {
   syncStarted = true;
   syncState = (await request(db.transaction(SETTINGS).objectStore(SETTINGS).get("sync"))) ?? null;
   if (!syncState) return;
-  showSync("reconnect"); // a new page has no token until a tap gets one
   // Changes saved on an earlier visit that never reached Drive still count as waiting.
   if (syncState.base && !sameData(await localSnapshot(), syncState.base)) changeCount++;
+  showSync("reconnect");
+  await needTap(); // a new page has no token: ask for the tap, or say it is offline
 }
 
 $("menu-sync").addEventListener("click", () => {
@@ -381,6 +541,11 @@ $("sync-now").addEventListener("click", () => reconnect().catch(fail));
 $("sync-disconnect").addEventListener("click", () => disconnectDrive().catch(fail));
 $("status-sync").addEventListener("click", () => {
   if (syncStatus === "reconnect" || syncStatus === "error") reconnect().catch(fail);
+});
+// Start syncing: begin Google's sign-in inside the click itself, or the browser blocks its window.
+$("sync-prompt-go").addEventListener("click", () => {
+  tokenAttempt = getDriveToken();
+  tokenAttempt.catch(() => {}); // handled by promptStart
 });
 
 // app.js may have opened the database before this file loaded.

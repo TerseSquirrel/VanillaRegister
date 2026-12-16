@@ -1146,3 +1146,18 @@ tbody tr.cp-changed td:first-child {
 #sync-dialog button[hidden] {
   display: none;
 }
+
+#sync-prompt p {
+  padding-bottom: 0.75rem;
+}
+
+#sync-prompt button[hidden] {
+  display: none;
+}
+
+#sync-prompt-go {
+  border-color: #2e7d32;
+  background: #2e7d32;
+  color: #fff;
+  font-weight: 600;
+}

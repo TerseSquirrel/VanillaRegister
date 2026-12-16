@@ -1662,17 +1662,73 @@ function showSelectBar() {
   $("select-count").textContent = `${selectedIds.size} selected`;
 }
 
+// A sideways swipe on a card flips it between F and R, in either direction. Past a third of the card (at most
+// 120px) the chip shows the status it will take, and letting go there sets it; short of that the card slides back.
+// Vertical moves stay scrolling (touch-action: pan-y in style.css).
+let swipe = null; // { x, y, active, ready } for the touch in progress
+
+function endSwipe(tr) {
+  tr.classList.remove("swiping", "swipe-ready", "swipe-to-R", "swipe-to-F");
+  tr.style.transform = "";
+  tr.querySelector("td.status").textContent = tr.dataset.status;
+}
+
 function wireTouch(tr, e) {
+  tr.dataset.status = e.status;
+  const next = e.status === "R" ? "F" : "R";
   tr.addEventListener(
     "touchstart",
-    () => {
+    (ev) => {
       clearTimeout(pressTimer);
       pressTimer = setTimeout(() => startSelecting(e.id), 500);
+      const t = ev.touches[0];
+      swipe = ev.touches.length === 1 && !selecting ? { x: t.clientX, y: t.clientY, active: false, ready: false } : null;
     },
     { passive: true }
   );
-  for (const type of ["touchend", "touchmove", "touchcancel"])
-    tr.addEventListener(type, () => clearTimeout(pressTimer), { passive: true });
+  tr.addEventListener(
+    "touchmove",
+    (ev) => {
+      clearTimeout(pressTimer);
+      if (!swipe) return;
+      const t = ev.touches[0];
+      const dx = t.clientX - swipe.x;
+      const dy = t.clientY - swipe.y;
+      if (!swipe.active) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) >= Math.abs(dx)) return void (swipe = null); // scrolling
+        if (Math.abs(dx) < 12) return;
+        swipe.active = true;
+        tr.classList.add("swiping", "swipe-to-" + next);
+      }
+      swipe.ready = Math.abs(dx) > Math.min(120, tr.offsetWidth / 3);
+      tr.style.transform = `translateX(${dx}px)`;
+      tr.classList.toggle("swipe-ready", swipe.ready);
+      tr.querySelector("td.status").textContent = swipe.ready ? next : e.status;
+    },
+    { passive: true }
+  );
+  tr.addEventListener(
+    "touchend",
+    () => {
+      clearTimeout(pressTimer);
+      if (!swipe?.active) return void (swipe = null);
+      const set = swipe.ready;
+      swipe = null;
+      longPressAt = Date.now(); // the tap check below ignores the click a swipe can leave behind
+      endSwipe(tr);
+      if (set) setStatus([e], next).then(() => flashStatus(`${e.payee}: ${next === "R" ? "Reconciled" : "Follow Up"}`)).catch(fail);
+    },
+    { passive: true }
+  );
+  tr.addEventListener(
+    "touchcancel",
+    () => {
+      clearTimeout(pressTimer);
+      swipe = null;
+      endSwipe(tr);
+    },
+    { passive: true }
+  );
   tr.addEventListener("click", () => {
     if (!isMobile() || Date.now() - longPressAt < 800) return; // the tap that ended a long press
     if (selecting) return toggleSelected(e.id);

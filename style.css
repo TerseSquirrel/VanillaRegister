@@ -713,6 +713,7 @@ tbody tr.cp-changed td:first-child {
   .scroll {
     flex: 1 1 auto;
     max-width: none;
+    overflow-x: hidden; /* a card being swiped slides past the edge */
     background: #fbfaf7;
   }
 
@@ -832,7 +833,36 @@ tbody tr.cp-changed td:first-child {
     content: "+";
   }
 
-  /* The status is a chip; it changes in the sheet, or from Actions while picking several. */
+  /* Swiping a card sideways flips its status (app.js wireTouch); up and down still scroll. */
+  #register tbody tr:not(.month):not(.checkpoint) {
+    touch-action: pan-y;
+  }
+
+  #register tbody tr.swiping {
+    position: relative;
+    z-index: 1;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18);
+  }
+
+  #register tbody tr.swipe-ready.swipe-to-R {
+    background: #e4efe2;
+  }
+
+  #register tbody tr.swipe-ready.swipe-to-F {
+    background: #fbf0cf;
+  }
+
+  #register tbody tr.swipe-ready.swipe-to-R td.status {
+    color: #fff;
+    background: #2e7d32;
+  }
+
+  #register tbody tr.swipe-ready.swipe-to-F td.status {
+    color: #5c4500;
+    background: #f6dc95;
+  }
+
+  /* The status is a chip; it changes in the sheet, a sideways swipe, or Actions while picking several. */
   #register td.status {
     align-self: center;
     min-width: 1.4rem;

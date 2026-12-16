@@ -792,7 +792,8 @@ tbody tr.cp-changed td:first-child {
 
   #register td.date { order: 5; white-space: nowrap; }
   #register td.category { order: 6; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #register td.status { order: 7; }
+  /* The chip ends the second line, right-aligned in the payee column so every card's chip lines up. */
+  #register td.status { order: 7; margin-left: auto; margin-right: calc(var(--amount-col) * 2 + 1rem); }
   #register td.balance { order: 3; flex: 0 0 var(--amount-col); color: #8a877f; }
   #register td.balance.negative { color: #c62828; }
   #register td.notes { display: none; }

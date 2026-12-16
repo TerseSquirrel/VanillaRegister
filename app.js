@@ -2058,3 +2058,8 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
 
 start().catch(fail);
+
+// Offline support for the installed app (sw.js). Not on file:// pages, where browsers have no service workers.
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Offline support unavailable:", err));
+}

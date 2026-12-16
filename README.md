@@ -28,7 +28,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 
 ![Vanilla Register on a phone: the register as cards, and the edit sheet](docs/screenshot-mobile.png)
 
-On a phone (under 700px wide) the register is a list of cards: tap one to edit it (status included) in a sheet, tap + to add, and long-press to pick several and act on them all. From the site, your browser can install it as an app (Install app, or Add to Home Screen).
+On a phone (under 700px wide) the register is a list of cards: tap one to edit it (status included) in a sheet, tap + to add, and long-press to pick several and act on them all. From the site, your browser can install it as an app (Install app, or Add to Home Screen). After one visit it opens with no network too: a service worker (`sw.js`) keeps a copy of the app, and serves it when the network is down or too slow.
 
 ## Your data
 

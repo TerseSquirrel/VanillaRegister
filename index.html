@@ -12,12 +12,11 @@
   <meta name="theme-color" content="#f4f3ef">
   <link rel="stylesheet" href="style.css">
   <script>
-    // Theme before first paint: the settings menu's choice, else the system's. app.js changes it later.
+    // Theme before first paint: light unless dark was chosen in the settings menu. app.js changes it later.
     (() => {
       let chosen = null;
       try { chosen = localStorage.getItem("vanilla-register.theme"); } catch {}
-      const dark = chosen ? chosen === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
-      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      document.documentElement.dataset.theme = chosen === "dark" ? "dark" : "light";
     })();
   </script>
 </head>

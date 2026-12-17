@@ -1,3 +1,111 @@
+/* Colours. Light is the default; dark applies when the root has data-theme="dark" (set in index.html from the
+   settings menu, or from the system when nothing is chosen). */
+:root {
+  color-scheme: light;
+  --page: #f4f3ef;
+  --surface: #fbfaf7;
+  --control: #f7f6f2;
+  --row-alt: #f0eee9;
+  --head: #eceae4;
+  --control-hover: #e9e6df;
+  --raised: #e4e1da;
+  --band: #e3e0d9;
+  --band-2: #e6e3dc;
+  --band-3: #ece9e2;
+  --hover: #e2e6ea;
+  --input: #fff;
+  --line: #d6d3cc;
+  --line-strong: #c9c5bc;
+  --rule: #b9b4a8;
+  --line-faint: #aaa6a0;
+  --ink: #333;
+  --ink-2: #444;
+  --ink-3: #555;
+  --muted: #666;
+  --muted-2: #777;
+  --muted-3: #888;
+  --future: #85837b;
+  --faint: #8a877f;
+  --pos: #2e7d32;
+  --neg: #c62828;
+  --pos-future: #649e68;
+  --neg-future: #cc7676;
+  --pos-ink: #2f5d2c;
+  --neg-ink: #8a2b20;
+  --pos-bg: #e4efe2;
+  --pos-bg-2: #e6efe3;
+  --pos-bg-3: #e6ebe4;
+  --neg-bg: #f6e1dd;
+  --neg-bg-2: #f6e0e0;
+  --pos-muted: #7c9a78;
+  --pos-line: #8fb58a;
+  --neg-line: #c9766b;
+  --selected: #cddcee;
+  --select-mark: #4a78b0;
+  --link: #2f5f8f;
+  --amber-bg: #f6dc95;
+  --amber-bg-2: #fbf0cf;
+  --amber: #e3b54a;
+  --amber-strong: #e8a900;
+  --amber-muted: #a08a40;
+  --amber-ink: #5c4500;
+  --amber-ink-2: #7a5600;
+  --amber-ink-3: #3d2e00;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #17161a;
+  --surface: #222126;
+  --control: #26252a;
+  --row-alt: #1f1e23;
+  --head: #1c1b20;
+  --control-hover: #2c2b31;
+  --raised: #2a2930;
+  --band: #2e2d33;
+  --band-2: #2c2b30;
+  --band-3: #29282d;
+  --hover: #24303d;
+  --input: #2a292f;
+  --line: #38373d;
+  --line-strong: #45434b;
+  --rule: #4d4b53;
+  --line-faint: #5c5a62;
+  --ink: #e6e3dc;
+  --ink-2: #d8d5ce;
+  --ink-3: #c4c1ba;
+  --muted: #a6a39c;
+  --muted-2: #97948d;
+  --muted-3: #8a877f;
+  --future: #7f7c75;
+  --faint: #8a877f;
+  --pos: #6fcf73;
+  --neg: #ff7b72;
+  --pos-future: #5b9a5f;
+  --neg-future: #c76b6b;
+  --pos-ink: #9fd99b;
+  --neg-ink: #ffb4a8;
+  --pos-bg: #1d2a1f;
+  --pos-bg-2: #1f2b20;
+  --pos-bg-3: #1e2620;
+  --neg-bg: #3a2421;
+  --neg-bg-2: #3a2222;
+  --pos-muted: #7c9a78;
+  --pos-line: #5f8a5b;
+  --neg-line: #d9857a;
+  --selected: #23374f;
+  --select-mark: #6ea2e0;
+  --link: #8cb8ec;
+  --amber-bg: #4a3c17;
+  --amber-bg-2: #3a3020;
+  --amber: #d6a63c;
+  --amber-strong: #f0bd2c;
+  --amber-muted: #b89a48;
+  --amber-ink: #f2d58a;
+  --amber-ink-2: #e8c56a;
+  --amber-ink-3: #f6e2a8;
+}
+
 html {
   height: 100%;
 }
@@ -11,8 +119,8 @@ body {
   height: 100%;
   display: flex;
   flex-direction: column;
-  color: #333;
-  background: #f4f3ef;
+  color: var(--ink);
+  background: var(--page);
 }
 
 header {
@@ -48,7 +156,7 @@ h1 {
 }
 
 .totals dt {
-  color: #666;
+  color: var(--muted);
 }
 
 .totals dd {
@@ -69,13 +177,13 @@ h1 {
 #settings {
   border-color: transparent;
   background: none;
-  color: #777;
+  color: var(--muted-2);
 }
 
 #settings:hover {
-  border-color: #c9c5bc;
-  background: #f7f6f2;
-  color: #333;
+  border-color: var(--line-strong);
+  background: var(--control);
+  color: var(--ink);
 }
 
 #settings svg {
@@ -94,10 +202,10 @@ h1 {
 dialog.box {
   min-width: 24rem;
   padding: 0;
-  border: 1px solid #d6d3cc;
+  border: 1px solid var(--line);
   border-radius: 3px;
-  background: #fbfaf7;
-  color: #333;
+  background: var(--surface);
+  color: var(--ink);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
 }
 
@@ -110,9 +218,9 @@ dialog.box h2 {
   padding: 0.5rem 1rem;
   text-align: center;
   font-size: 1.1rem;
-  color: #2e7d32; /* the positive-balance green */
-  background: #e4e1da;
-  box-shadow: inset 0 -2px 0 #b9b4a8;
+  color: var(--pos); /* the positive-balance green */
+  background: var(--raised);
+  box-shadow: inset 0 -2px 0 var(--rule);
 }
 
 dialog.box dl {
@@ -125,43 +233,43 @@ dialog.box dt,
 dialog.box dd {
   margin: 0;
   padding: 0.4rem 0.75rem;
-  border-bottom: 1px solid #d6d3cc;
+  border-bottom: 1px solid var(--line);
 }
 
 dialog.box dt {
-  color: #666;
+  color: var(--muted);
   font-weight: 600;
-  border-right: 1px solid #d6d3cc;
+  border-right: 1px solid var(--line);
 }
 
 /* Every other row striped, as in the register. */
 dialog.box dt:nth-of-type(even),
 dialog.box dt:nth-of-type(even) + dd {
-  background: #eceae4;
+  background: var(--head);
 }
 
 dialog.box a {
-  color: #2f5f8f;
+  color: var(--link);
 }
 
 dialog.box form {
   padding: 0.4rem 0.75rem;
   text-align: right;
-  background: #e9e6df;
+  background: var(--control-hover);
 }
 
 dialog.box form button {
   font: inherit;
   padding: 0.2rem 0.9rem;
-  border: 1px solid #c9c5bc;
+  border: 1px solid var(--line-strong);
   border-radius: 4px;
-  background: #f7f6f2;
-  color: #444;
+  background: var(--control);
+  color: var(--ink-2);
   cursor: pointer;
 }
 
 dialog.box form button:hover {
-  background: #e4e1da;
+  background: var(--raised);
 }
 
 /* The register is as tall as its rows, up to the space left in the window; past that it scrolls on its own.
@@ -181,13 +289,13 @@ table {
   width: 100%;
   max-width: 1100px;
   min-width: 900px;
-  background: #fbfaf7;
-  border-left: 1px solid #d6d3cc;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
 }
 
 th, td {
-  border-right: 1px solid #d6d3cc;
-  border-bottom: 1px solid #d6d3cc;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
   padding: 0.35rem 0.5rem;
   text-align: left;
 }
@@ -195,19 +303,19 @@ th, td {
 /* Header and the new-entry row stay in view while the entries scroll. */
 /* Header and the new-entry row stay in view while the entries scroll, each set off by a heavier rule. */
 thead th {
-  background: #e4e1da;
+  background: var(--raised);
   position: sticky;
   top: 0;
-  border-top: 1px solid #d6d3cc;
+  border-top: 1px solid var(--line);
   z-index: 1;
-  box-shadow: inset 0 -2px 0 #b9b4a8;
+  box-shadow: inset 0 -2px 0 var(--rule);
 }
 
 tfoot td {
   position: sticky;
   bottom: 0;
   z-index: 1;
-  box-shadow: inset 0 2px 0 #b9b4a8;
+  box-shadow: inset 0 2px 0 var(--rule);
 }
 
 /* Keep a row clear of the sticky header and footer when the arrows scroll to it. */
@@ -217,7 +325,7 @@ tbody tr {
 }
 
 tbody tr.alt {
-  background: #eceae4;
+  background: var(--head);
 }
 
 tbody tr:not(.editing) {
@@ -229,44 +337,44 @@ tbody tr:not(.editing) {
 }
 
 tbody tr:not(.editing):hover {
-  background: #e2e6ea;
+  background: var(--hover);
 }
 
 /* Dated after today: faded. */
 tbody tr.future td {
-  color: #85837b;
+  color: var(--future);
 }
 
 tbody tr.future td.positive {
-  color: #649e68;
+  color: var(--pos-future);
 }
 
 tbody tr.future td.negative {
-  color: #cc7676;
+  color: var(--neg-future);
 }
 
 /* Highlighted row: one click, or the arrow keys. */
 tbody tr.selected td {
-  background: #cddcee;
+  background: var(--selected);
 }
 
 tbody tr.selected td:first-child {
-  box-shadow: inset 3px 0 0 #4a78b0;
+  box-shadow: inset 3px 0 0 var(--select-mark);
 }
 
 /* Dated today or earlier but still F: not yet reconciled, so it stands out. */
 tbody tr.due td.status {
-  background: #f6dc95;
-  color: #5c4500;
+  background: var(--amber-bg);
+  color: var(--amber-ink);
   font-weight: 700;
 }
 
 tbody tr.due td:first-child {
-  box-shadow: inset 4px 0 0 #e3b54a;
+  box-shadow: inset 4px 0 0 var(--amber);
 }
 
 tbody tr.due.selected td:first-child {
-  box-shadow: inset 4px 0 0 #e3b54a, inset 7px 0 0 #4a78b0;
+  box-shadow: inset 4px 0 0 var(--amber), inset 7px 0 0 var(--select-mark);
 }
 
 .num {
@@ -276,11 +384,11 @@ tbody tr.due.selected td:first-child {
 }
 
 .positive {
-  color: #2e7d32;
+  color: var(--pos);
 }
 
 .negative {
-  color: #c62828;
+  color: var(--neg);
 }
 
 /* Fixed layout: these widths hold whatever the rows contain; Payee and Notes share what is left. */
@@ -293,11 +401,11 @@ td.status { text-align: center; }
 #register th.num { width: 7.5rem; }
 
 tfoot td {
-  background: #f0eee9;
+  background: var(--row-alt);
 }
 
 tr.editing td {
-  background: #e6ebe4;
+  background: var(--pos-bg-3);
 }
 
 td input, td select {
@@ -342,16 +450,16 @@ td.actions button + button {
   width: 1.9rem;
   height: 1.7rem;
   padding: 0;
-  border: 1px solid #c9c5bc;
+  border: 1px solid var(--line-strong);
   border-radius: 4px;
-  background: #f7f6f2;
-  color: #444;
+  background: var(--control);
+  color: var(--ink-2);
   cursor: pointer;
   vertical-align: middle;
 }
 
 .icon-btn:hover {
-  background: #e9e6df;
+  background: var(--control-hover);
 }
 
 .icon-btn svg {
@@ -366,11 +474,11 @@ td.actions button + button {
 
 .icon-btn.add,
 .icon-btn.save {
-  color: #2e7d32;
+  color: var(--pos);
 }
 
 .icon-btn.delete {
-  color: #c62828;
+  color: var(--neg);
 }
 
 /* ── Status bar ───────────────────────────────────────────────────────────── */
@@ -380,15 +488,15 @@ td.actions button + button {
   max-width: 1100px;
   margin-top: 0.5rem;
   padding: 0.3rem 0.6rem;
-  border: 1px solid #d6d3cc;
+  border: 1px solid var(--line);
   border-radius: 3px;
-  background: #e9e6df;
+  background: var(--control-hover);
   font-size: 0.9rem;
-  color: #555;
+  color: var(--ink-3);
 }
 
 #status-text.has-due {
-  color: #7a5600;
+  color: var(--amber-ink-2);
   font-weight: 600;
 }
 
@@ -399,8 +507,8 @@ td.actions button + button {
   height: 0.7em;
   margin-right: 0.45em;
   border-radius: 2px;
-  background: #f6dc95;
-  border: 1px solid #e3b54a;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber);
 }
 
 /* ── Accounts ─────────────────────────────────────────────────────────────── */
@@ -418,14 +526,14 @@ td.actions button + button {
 }
 
 #account-button:hover {
-  border-color: #c9c5bc;
-  background: #f7f6f2;
+  border-color: var(--line-strong);
+  background: var(--control);
 }
 
 #account-button .caret {
   margin-left: 0.35rem;
   font-size: 0.75em;
-  color: #888;
+  color: var(--muted-3);
 }
 
 #title-input {
@@ -444,7 +552,7 @@ td.actions button + button {
   max-width: 1100px;
   padding: 3rem 0;
   text-align: center;
-  color: #666;
+  color: var(--muted);
 }
 
 .no-account #empty {
@@ -460,14 +568,14 @@ td.actions button + button {
 #empty-new {
   font: inherit;
   padding: 0.4rem 1rem;
-  border: 1px solid #c9c5bc;
+  border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: #fbfaf7;
+  background: var(--surface);
   cursor: pointer;
 }
 
 #empty-new:hover {
-  background: #e2e6ea;
+  background: var(--hover);
 }
 
 dialog.box p {
@@ -481,7 +589,7 @@ dialog.box form button + button {
 }
 
 dialog.box form button.danger {
-  color: #c62828;
+  color: var(--neg);
 }
 
 /* ── Right-click menu ─────────────────────────────────────────────────────── */
@@ -492,8 +600,8 @@ dialog.box form button.danger {
   margin: 0;
   padding: 0.25rem 0;
   min-width: 10rem;
-  background: #fbfaf7;
-  border: 1px solid #c9c5bc;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
   border-radius: 4px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
   font-size: 0.95rem;
@@ -512,11 +620,11 @@ dialog.box form button.danger {
 }
 
 .menu .item:hover {
-  background: #cddcee;
+  background: var(--selected);
 }
 
 .menu .item.danger {
-  color: #c62828;
+  color: var(--neg);
 }
 
 .menu .item.current::before {
@@ -528,14 +636,14 @@ dialog.box form button.danger {
 .menu .divider {
   height: 1px;
   margin: 0.25rem 0;
-  background: #d6d3cc;
+  background: var(--line);
 }
 
 .menu .has-sub::after {
   content: "\25B8";
   position: absolute;
   right: 0.55rem;
-  color: #777;
+  color: var(--muted-2);
 }
 
 .submenu {
@@ -555,7 +663,7 @@ dialog.box form button.danger {
 }
 
 .menu .item.disabled {
-  color: #aaa6a0;
+  color: var(--line-faint);
 }
 
 .menu .item.disabled:hover {
@@ -570,17 +678,17 @@ td.actions .icon-btn + .icon-btn {
 
 tbody tr.checkpoint td {
   padding: 0.25rem 0.5rem;
-  background: #e6efe3;
-  border-bottom: 2px solid #8fb58a;
-  color: #2f5d2c;
+  background: var(--pos-bg-2);
+  border-bottom: 2px solid var(--pos-line);
+  color: var(--pos-ink);
   font-size: 0.9rem;
   font-weight: 600;
 }
 
 tbody tr.checkpoint.drift td {
-  background: #f6e1dd;
-  border-bottom-color: #c9766b;
-  color: #8a2b20;
+  background: var(--neg-bg);
+  border-bottom-color: var(--neg-line);
+  color: var(--neg-ink);
 }
 
 tbody tr.checkpoint {
@@ -611,23 +719,23 @@ tbody tr.checkpoint {
 
 /* A row added or changed under a checkpoint since it was set. */
 tbody tr.cp-changed td:nth-child(2) {
-  text-decoration: underline wavy #c9766b;
+  text-decoration: underline wavy var(--neg-line);
   text-underline-offset: 3px;
 }
 
 tbody tr.cp-changed td:first-child {
-  box-shadow: inset 4px 0 0 #c9766b;
+  box-shadow: inset 4px 0 0 var(--neg-line);
 }
 
 #status-checkpoint {
   margin-left: 1.25rem;
-  color: #8a2b20;
+  color: var(--neg-ink);
   font-weight: 600;
 }
 
 #status-note {
   margin-left: 1.25rem;
-  color: #2f5d2c;
+  color: var(--pos-ink);
   font-weight: 600;
 }
 
@@ -643,9 +751,9 @@ tbody tr.cp-changed td:first-child {
 /* Between today and the future entries (app.js todayRow). */
 #register tbody tr.today-line td {
   padding: 0.05rem 0.6rem;
-  background: #f4f3ef;
-  box-shadow: inset 0 2px 0 #2e7d32; /* the green rule marks the line; the grey keeps it quiet */
-  color: #2e7d32;
+  background: var(--page);
+  box-shadow: inset 0 2px 0 var(--pos); /* the green rule marks the line; the grey keeps it quiet */
+  color: var(--pos);
   font-size: 0.7rem;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -663,7 +771,7 @@ tbody tr.cp-changed td:first-child {
     display: block;
     margin: 0;
     padding: 0.8rem 1rem 0.6rem;
-    border-bottom: 1px solid #d6d3cc;
+    border-bottom: 1px solid var(--line);
   }
 
   h1 {
@@ -714,9 +822,9 @@ tbody tr.cp-changed td:first-child {
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #888;
-    background: #f4f3ef;
-    border-bottom: 1px solid #e3e0d9;
+    color: var(--muted-3);
+    background: var(--page);
+    border-bottom: 1px solid var(--band);
   }
 
   #card-head span:not(:first-child) {
@@ -727,7 +835,7 @@ tbody tr.cp-changed td:first-child {
     flex: 1 1 auto;
     max-width: none;
     overflow-x: hidden; /* a card being swiped slides past the edge */
-    background: #fbfaf7;
+    background: var(--surface);
   }
 
   #register,
@@ -748,27 +856,27 @@ tbody tr.cp-changed td:first-child {
     align-items: baseline;
     gap: 2px 0.5rem;
     padding: 0.55rem 1rem 0.55rem 0.8rem;
-    border-bottom: 1px solid #e3e0d9;
+    border-bottom: 1px solid var(--band);
     border-left: 3px solid transparent;
     -webkit-touch-callout: none;
   }
 
   #register tbody tr,
   #register tbody tr:hover {
-    background: #fbfaf7;
+    background: var(--surface);
   }
 
   #register tbody tr.selected,
   #register tbody tr.selected:hover {
-    background: #cddcee;
+    background: var(--selected);
   }
 
   #register tbody tr.due {
-    border-left-color: #e3b54a;
+    border-left-color: var(--amber);
   }
 
   #register tbody tr.cp-changed {
-    border-left-color: #c9766b;
+    border-left-color: var(--neg-line);
   }
 
   #register tbody tr.future {
@@ -794,14 +902,14 @@ tbody tr.cp-changed td:first-child {
   #register td.category { order: 6; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The chip ends the second line, right-aligned in the payee column so every card's chip lines up. */
   #register td.status { order: 7; margin-left: auto; margin-right: calc(var(--amount-col) * 2 + 1rem); }
-  #register td.balance { order: 3; flex: 0 0 var(--amount-col); color: #8a877f; }
-  #register td.balance.negative { color: #c62828; }
+  #register td.balance { order: 3; flex: 0 0 var(--amount-col); color: var(--faint); }
+  #register td.balance.negative { color: var(--neg); }
   #register td.notes { display: none; }
 
   #register td.date,
   #register td.category {
     font-size: 0.8rem;
-    color: #777;
+    color: var(--muted-2);
   }
 
   #register td.payee {
@@ -816,7 +924,7 @@ tbody tr.cp-changed td:first-child {
 
   #register td.payee.transfer::after {
     content: " \21C4";
-    color: #2f5f8f;
+    color: var(--link);
   }
 
   #register td.debit,
@@ -832,7 +940,7 @@ tbody tr.cp-changed td:first-child {
   }
 
   #register td.debit {
-    color: #c62828;
+    color: var(--neg);
   }
 
   #register td.debit::before {
@@ -840,7 +948,7 @@ tbody tr.cp-changed td:first-child {
   }
 
   #register td.credit {
-    color: #2e7d32;
+    color: var(--pos);
   }
 
   #register td.credit::before {
@@ -859,7 +967,7 @@ tbody tr.cp-changed td:first-child {
   }
 
   #register tbody tr.swiping {
-    background: #fbfaf7; /* opaque, so the panel shows only where the card has moved away */
+    background: var(--surface); /* opaque, so the panel shows only where the card has moved away */
   }
 
   /* What letting go will do, under the card being swiped (app.js showSwipePanel). */
@@ -892,10 +1000,10 @@ tbody tr.cp-changed td:first-child {
     transform: scale(1.15);
   }
 
-  #swipe-panel.to-R { background: #e4efe2; color: #7c9a78; }
-  #swipe-panel.to-R.ready { background: #2e7d32; color: #fff; }
-  #swipe-panel.to-F { background: #fbf0cf; color: #a08a40; }
-  #swipe-panel.to-F.ready { background: #e8a900; color: #3d2e00; }
+  #swipe-panel.to-R { background: var(--pos-bg); color: var(--pos-muted); }
+  #swipe-panel.to-R.ready { background: var(--pos); color: #fff; }
+  #swipe-panel.to-F { background: var(--amber-bg-2); color: var(--amber-muted); }
+  #swipe-panel.to-F.ready { background: var(--amber-strong); color: var(--amber-ink-3); }
 
   /* The status is a chip; it changes in the sheet, a sideways swipe, or Actions while picking several. */
   #register td.status {
@@ -905,13 +1013,13 @@ tbody tr.cp-changed td:first-child {
     border-radius: 9px;
     font-size: 0.7rem;
     font-weight: 700;
-    color: #666;
-    background: #e6e3dc;
+    color: var(--muted);
+    background: var(--band-2);
   }
 
   #register tbody tr.due td.status {
-    color: #5c4500;
-    background: #f6dc95;
+    color: var(--amber-ink);
+    background: var(--amber-bg);
   }
 
   #register tbody tr.month td {
@@ -921,8 +1029,8 @@ tbody tr.cp-changed td:first-child {
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #777;
-    background: #ece9e2;
+    color: var(--muted-2);
+    background: var(--band-3);
   }
 
   #register tbody tr.checkpoint,
@@ -945,17 +1053,17 @@ tbody tr.cp-changed td:first-child {
 
   #register tbody tr.checkpoint td {
     padding: 0.4rem 1rem;
-    background: #e6efe3;
+    background: var(--pos-bg-2);
   }
 
   #register tbody tr.checkpoint.drift td {
-    background: #f6e1dd;
+    background: var(--neg-bg);
   }
 
   .statusbar {
     margin: 0;
     border: 0;
-    border-top: 1px solid #d6d3cc;
+    border-top: 1px solid var(--line);
     border-radius: 0;
     font-size: 0.8rem;
   }
@@ -996,7 +1104,7 @@ tbody tr.cp-changed td:first-child {
     gap: 0.5rem;
     padding: 0.5rem 1rem;
     color: #fff;
-    background: #2f5f8f;
+    background: var(--link);
     font-weight: 600;
   }
 
@@ -1059,8 +1167,8 @@ tbody tr.cp-changed td:first-child {
     padding: 0.9rem 1rem 1rem;
     border: 0;
     border-radius: 16px 16px 0 0;
-    color: #333;
-    background: #fbfaf7;
+    color: var(--ink);
+    background: var(--surface);
     box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.2);
   }
 
@@ -1084,7 +1192,7 @@ tbody tr.cp-changed td:first-child {
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  color: #777;
+  color: var(--muted-2);
 }
 
 #sheet input {
@@ -1093,15 +1201,15 @@ tbody tr.cp-changed td:first-child {
   width: 100%;
   margin-top: 3px;
   padding: 0.5rem 0.6rem;
-  border: 1px solid #c9c5bc;
+  border: 1px solid var(--line-strong);
   border-radius: 8px;
   font: inherit;
   font-size: 16px;
   font-weight: 400;
   letter-spacing: 0;
   text-transform: none;
-  color: #333;
-  background: #fff;
+  color: var(--ink);
+  background: var(--input);
 }
 
 #sheet input[type="number"] {
@@ -1118,7 +1226,7 @@ tbody tr.cp-changed td:first-child {
   display: grid;
   grid-template-columns: 1fr 1fr;
   margin-top: 3px;
-  border: 1px solid #c9c5bc;
+  border: 1px solid var(--line-strong);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -1129,14 +1237,14 @@ tbody tr.cp-changed td:first-child {
   font: inherit;
   font-size: 0.95rem;
   text-transform: none;
-  color: #555;
-  background: #fff;
+  color: var(--ink-3);
+  background: var(--input);
 }
 
-#sh-type .on[value="debit"] { color: #c62828; background: #f6e0e0; font-weight: 700; }
-#sh-type .on[value="credit"] { color: #2e7d32; background: #e4efe2; font-weight: 700; }
-#sh-status .on[value="F"] { color: #5c4500; background: #f6dc95; font-weight: 700; }
-#sh-status .on[value="R"] { color: #2e7d32; background: #e4efe2; font-weight: 700; }
+#sh-type .on[value="debit"] { color: var(--neg); background: var(--neg-bg-2); font-weight: 700; }
+#sh-type .on[value="credit"] { color: var(--pos); background: var(--pos-bg); font-weight: 700; }
+#sh-status .on[value="F"] { color: var(--amber-ink); background: var(--amber-bg); font-weight: 700; }
+#sh-status .on[value="R"] { color: var(--pos); background: var(--pos-bg); font-weight: 700; }
 
 #sheet .sheet-buttons,
 #sh-actions,
@@ -1153,7 +1261,7 @@ tbody tr.cp-changed td:first-child {
 #sh-actions,
 #sh-move-list {
   padding-top: 0.6rem;
-  border-top: 1px solid #e3e0d9;
+  border-top: 1px solid var(--band);
 }
 
 #sh-actions[hidden],
@@ -1166,27 +1274,27 @@ tbody tr.cp-changed td:first-child {
 #sh-move-list button {
   flex: 1;
   padding: 0.65rem;
-  border: 1px solid #c9c5bc;
+  border: 1px solid var(--line-strong);
   border-radius: 9px;
   font: inherit;
   font-size: 0.9rem;
   font-weight: 600;
-  color: #444;
-  background: #f0eee9;
+  color: var(--ink-2);
+  background: var(--row-alt);
 }
 
 #sheet button.primary {
   color: #fff;
-  border-color: #2e7d32;
-  background: #2e7d32;
+  border-color: var(--pos);
+  background: var(--pos);
 }
 
 #sheet button.danger {
-  color: #c62828;
+  color: var(--neg);
 }
 
 #sheet button:disabled {
-  color: #aaa6a0;
+  color: var(--line-faint);
 }
 
 #sh-actions button {
@@ -1205,11 +1313,11 @@ tbody tr.cp-changed td:first-child {
   padding: 0;
   border: 0;
   background: none;
-  color: #666;
+  color: var(--muted);
 }
 
 #status-sync.action {
-  color: #2f5f8f;
+  color: var(--link);
   font-weight: 600;
   text-decoration: underline;
   cursor: pointer;
@@ -1232,8 +1340,8 @@ tbody tr.cp-changed td:first-child {
 }
 
 #sync-prompt-go {
-  border-color: #2e7d32;
-  background: #2e7d32;
+  border-color: var(--pos);
+  background: var(--pos);
   color: #fff;
   font-weight: 600;
 }

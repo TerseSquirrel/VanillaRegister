@@ -1,5 +1,5 @@
 /* Colours. Light is the default; dark applies when the root has data-theme="dark" (set in index.html from the
-   settings menu, or from the system when nothing is chosen). */
+   settings menu). */
 :root {
   color-scheme: light;
   --page: #f4f3ef;
@@ -879,8 +879,22 @@ tbody tr.cp-changed td:first-child {
     border-left-color: var(--neg-line);
   }
 
-  #register tbody tr.future {
-    opacity: 0.62;
+  /* Future entries: one grey, the balance column's, for every plain part; amounts in their softer colours. */
+  #register tbody tr.future td {
+    color: var(--faint);
+  }
+
+  #register tbody tr.future td.debit {
+    color: var(--neg-future);
+  }
+
+  #register tbody tr.future td.credit {
+    color: var(--pos-future);
+  }
+
+  /* The balance is not dimmed: it looks as it does on today's entries. */
+  #register tbody tr.future td.balance.negative {
+    color: var(--neg);
   }
 
   #register tbody td {

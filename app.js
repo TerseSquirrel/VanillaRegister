@@ -6,7 +6,7 @@ const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.5.5";
+const APP_VERSION = "0.6.0";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -2118,6 +2118,35 @@ $("menu-import").addEventListener("click", () => {
 $("import-file").addEventListener("change", () => {
   const file = $("import-file").files[0];
   if (file) importRegister(file).catch(fail);
+});
+// Dark mode: the menu's choice is kept in this browser; until one is made, the system's setting is followed.
+const THEME_KEY = "vanilla-register.theme";
+const systemDark = matchMedia("(prefers-color-scheme: dark)");
+function chosenTheme() {
+  try {
+    return localStorage.getItem(THEME_KEY);
+  } catch {
+    return null;
+  }
+}
+function applyTheme() {
+  const chosen = chosenTheme();
+  const dark = chosen ? chosen === "dark" : systemDark.matches;
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("menu-dark").classList.toggle("current", dark);
+  $("menu-dark").setAttribute("aria-checked", String(dark));
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.documentElement).getPropertyValue("--page").trim();
+}
+applyTheme();
+systemDark.addEventListener("change", applyTheme);
+addEventListener("storage", (ev) => ev.key === THEME_KEY && applyTheme()); // another tab switched it
+$("menu-dark").addEventListener("click", () => {
+  closeRowMenu();
+  const dark = document.documentElement.dataset.theme !== "dark";
+  try {
+    localStorage.setItem(THEME_KEY, dark ? "dark" : "light");
+  } catch {}
+  applyTheme();
 });
 $("menu-about").addEventListener("click", () => {
   closeRowMenu();

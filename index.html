@@ -11,6 +11,15 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <meta name="theme-color" content="#f4f3ef">
   <link rel="stylesheet" href="style.css">
+  <script>
+    // Theme before first paint: the settings menu's choice, else the system's. app.js changes it later.
+    (() => {
+      let chosen = null;
+      try { chosen = localStorage.getItem("vanilla-register.theme"); } catch {}
+      const dark = chosen ? chosen === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    })();
+  </script>
 </head>
 <body>
   <header>
@@ -78,6 +87,8 @@
     <li class="item" role="menuitem" id="menu-import">Import…</li>
     <li class="item" role="menuitem" id="menu-export">Export</li>
     <li class="item" role="menuitem" id="menu-sync">Google Drive Sync…</li>
+    <li class="divider" role="separator"></li>
+    <li class="item" role="menuitemcheckbox" id="menu-dark" aria-checked="false">Dark mode</li>
     <li class="divider" role="separator"></li>
     <li class="item" role="menuitem" id="menu-about">About</li>
   </ul>

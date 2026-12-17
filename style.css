@@ -391,6 +391,17 @@ tbody tr.due.selected td:first-child {
   color: var(--neg);
 }
 
+/* Desktop register: the balance is the amounts' colour, red only below zero (the phone has its own). */
+@media (min-width: 701px) {
+  #register td.balance.positive {
+    color: var(--ink);
+  }
+
+  #register tbody tr.future td.balance.positive {
+    color: var(--future);
+  }
+}
+
 /* Fixed layout: these widths hold whatever the rows contain; Payee and Notes share what is left. */
 #register { table-layout: fixed; }
 .date { width: 6.5rem; }

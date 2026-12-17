@@ -129,7 +129,6 @@ header {
   align-items: baseline;
   justify-content: space-between;
   gap: 0.5rem 2rem;
-  max-width: 1100px;
   margin-bottom: 1rem;
 }
 
@@ -278,7 +277,6 @@ dialog.box form button:hover {
   flex: 0 1 auto;
   min-height: 0;
   overflow: auto;
-  max-width: 1100px;
 }
 
 /* Separate borders (not collapsed): a sticky cell then carries its own border, so rows never show
@@ -287,7 +285,6 @@ table {
   border-collapse: separate;
   border-spacing: 0;
   width: 100%;
-  max-width: 1100px;
   min-width: 900px;
   background: var(--surface);
   border-left: 1px solid var(--line);
@@ -496,7 +493,6 @@ td.actions button + button {
 
 .statusbar {
   box-sizing: border-box;
-  max-width: 1100px;
   margin-top: 0.5rem;
   padding: 0.3rem 0.6rem;
   border: 1px solid var(--line);
@@ -560,7 +556,6 @@ td.actions button + button {
 /* No accounts left: only the header and a way to start one. */
 #empty {
   display: none;
-  max-width: 1100px;
   padding: 3rem 0;
   text-align: center;
   color: var(--muted);

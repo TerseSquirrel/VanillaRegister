@@ -6,7 +6,7 @@ const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.6.7";
+const APP_VERSION = "0.6.8";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -918,7 +918,8 @@ function render() {
         notesCell
       );
       tr.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter") saveEdit(tr).catch(fail);
+        // Enter on a button presses that button (Save, Cancel, Delete), so the row leaves it alone.
+        if (ev.key === "Enter" && !ev.target.closest("button")) saveEdit(tr).catch(fail);
         if (ev.key === "Escape") cancelEdit();
       });
     } else {
@@ -2164,7 +2165,8 @@ wireTransferPayee($("in-category"), $("in-payee"), $("in-notes"));
 document.querySelector(".scroll").addEventListener("scroll", closeRowMenu);
 $("add").addEventListener("click", () => addEntry().catch(fail));
 $("new-entry").addEventListener("keydown", (ev) => {
-  if (ev.key === "Enter") addEntry().catch(fail);
+  // Enter on a button presses that button (Add, Clear), so the row leaves it alone.
+  if (ev.key === "Enter" && !ev.target.closest("button")) addEntry().catch(fail);
 });
 $("in-date").value = todayString();
 

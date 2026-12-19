@@ -199,7 +199,8 @@ h1 {
 
 /* Styled like the register: a header bar like the column headings, striped rows, a footer like the status bar. */
 dialog.box {
-  min-width: 24rem;
+  min-width: min(24rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem); /* fits a narrow phone */
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 3px;
@@ -224,7 +225,7 @@ dialog.box h2 {
 
 dialog.box dl {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   margin: 0;
 }
 
@@ -249,6 +250,7 @@ dialog.box dt:nth-of-type(even) + dd {
 
 dialog.box a {
   color: var(--link);
+  overflow-wrap: anywhere; /* a long URL wraps instead of running off the box */
 }
 
 dialog.box form {

@@ -794,7 +794,8 @@ function fitPayeeToAccount(payee, notes) {
 function autofillFrom(payee, debit, credit, notes, category, excludeId = null) {
   const key = payee.value.trim().toLowerCase();
   if (!key) return;
-  if (!category.value && otherAccountNamed(key)) {
+  // An account picked as the payee makes it a transfer, replacing any category already there (#60).
+  if (otherAccountNamed(key) && !isTransferCategory(category.value)) {
     category.value = TRANSFER;
     category.dispatchEvent(new Event("input")); // the payee field now suggests accounts
   }

@@ -292,17 +292,24 @@ async function deleteAccount() {
 }
 
 // Each account's current balance (entries dated today or earlier), for the account menu.
+// Each account's balance today, and how many of its entries dated today or earlier are still Follow Up (the
+// status bar's unreconciled past transactions).
 async function accountBalances() {
   const all = await request(db.transaction(STORE).objectStore(STORE).getAll());
   const today = todayString();
   const sums = new Map();
-  for (const e of all) if (e.date <= today) sums.set(e.account, (sums.get(e.account) ?? 0) + e.credit - e.debit);
-  return sums;
+  const due = new Map();
+  for (const e of all) {
+    if (e.date > today) continue;
+    sums.set(e.account, (sums.get(e.account) ?? 0) + e.credit - e.debit);
+    if (e.status === "F") due.set(e.account, (due.get(e.account) ?? 0) + 1);
+  }
+  return { sums, due };
 }
 
 async function openAccountMenu() {
   const menu = $("account-menu");
-  const sums = await accountBalances();
+  const { sums, due } = await accountBalances();
   const item = (label, action, extra = "") => {
     const li = document.createElement("li");
     li.className = "item " + extra;
@@ -327,6 +334,15 @@ async function openAccountMenu() {
   const rows = accounts.map((a) => {
     const name = document.createElement("span");
     name.textContent = a.name;
+    const count = due.get(a.id) ?? 0;
+    if (count) {
+      const warn = document.createElement("span");
+      warn.className = "menu-due";
+      warn.title = `${count} unreconciled past transaction${count === 1 ? "" : "s"}`;
+      warn.setAttribute("aria-label", warn.title);
+      warn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L22.5 21H1.5z"/><path class="mark" d="M12 10v5M12 17.6v.1"/></svg>';
+      name.append(warn);
+    }
     const amount = document.createElement("span");
     const cents = sums.get(a.id) ?? 0;
     amount.className = "menu-amount " + signClass(cents);

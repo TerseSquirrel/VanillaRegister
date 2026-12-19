@@ -47,6 +47,7 @@
   --amber-bg-2: #fbf0cf;
   --amber: #e3b54a;
   --amber-strong: #e8a900;
+  --amber-mark: #4a3600; /* the ! on an amber warning triangle */
   --amber-muted: #a08a40;
   --amber-ink: #5c4500;
   --amber-ink-2: #7a5600;
@@ -100,6 +101,7 @@
   --amber-bg-2: #3a3020;
   --amber: #d6a63c;
   --amber-strong: #f0bd2c;
+  --amber-mark: #2a2000;
   --amber-muted: #b89a48;
   --amber-ink: #f2d58a;
   --amber-ink-2: #e8c56a;
@@ -547,6 +549,28 @@ td.actions button + button {
 
 #title-input {
   font: inherit;
+}
+
+/* An account with Follow Up entries dated today or earlier: a small amber triangle after its name. */
+.menu .item .menu-due svg {
+  width: 0.85em;
+  height: 0.85em;
+  margin-left: 0.4em;
+  vertical-align: -0.05em;
+}
+
+.menu .item .menu-due path {
+  fill: var(--amber-strong);
+  stroke: var(--amber-strong);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.menu .item .menu-due path.mark {
+  fill: none;
+  stroke: var(--amber-mark);
+  stroke-width: 2.4;
+  stroke-linecap: round;
 }
 
 .menu .item .menu-amount {

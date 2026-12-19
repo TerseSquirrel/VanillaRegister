@@ -1585,14 +1585,23 @@ function nextMonth(date) {
   return [next.getFullYear(), String(next.getMonth() + 1).padStart(2, "0"), String(next.getDate()).padStart(2, "0")].join("-");
 }
 
-// Copy an entry into the new-entry row, not saved until Add: dated today with the same status, or with
-// nextMonth, a month after the original and Follow Up (a payment that has not happened yet).
-function duplicateEntry(entry, { nextMonth: ahead = false } = {}) {
-  const copy = {
-    ...entry,
-    date: ahead ? nextMonth(entry.date) : todayString(),
-    status: ahead ? DEFAULT_STATUS : entry.status,
-  };
+// A number of days after a date.
+function addDays(date, days) {
+  const [y, m, d] = date.split("-").map(Number);
+  const next = new Date(y, m - 1, d + days);
+  return [next.getFullYear(), String(next.getMonth() + 1).padStart(2, "0"), String(next.getDate()).padStart(2, "0")].join("-");
+}
+
+// Copy an entry into the new-entry row, not saved until Add: dated today with the same status, or a week,
+// two weeks or a month after the original (ahead: "week", "2weeks", "month") and Follow Up, a payment that has
+// not happened yet.
+function duplicateEntry(entry, ahead = null) {
+  const date =
+    ahead === "week" ? addDays(entry.date, 7)
+    : ahead === "2weeks" ? addDays(entry.date, 14)
+    : ahead === "month" ? nextMonth(entry.date)
+    : todayString();
+  const copy = { ...entry, date, status: ahead ? DEFAULT_STATUS : entry.status };
   if (isMobile()) return openSheet(null, copy, "sh-date");
   $("in-date").value = copy.date;
   $("in-payee").value = copy.payee;
@@ -1909,7 +1918,7 @@ $("sheet").addEventListener("click", (ev) => {
   if (ev.target === $("sheet")) $("sheet").close(); // a tap on the backdrop
 });
 $("sh-duplicate").addEventListener("click", () => duplicateEntry(sheetEntry));
-$("sh-next-month").addEventListener("click", () => duplicateEntry(sheetEntry, { nextMonth: true }));
+$("sh-next-month").addEventListener("click", () => duplicateEntry(sheetEntry, "month"));
 $("sh-move").addEventListener("click", sheetMoveList);
 $("sh-delete").addEventListener("click", () => {
   const e = sheetEntry;
@@ -1992,6 +2001,16 @@ function openRowMenu(list, x, y) {
     item("CSV (w/Header)", () => copyEntries(list, "csv", true).catch(fail)),
   ]);
 
+  // A copy in the new-entry row, dated today or after the original (each date reads after "Duplicate").
+  const duplicate = many
+    ? item("Duplicate", () => {}, "disabled")
+    : flyout("Duplicate", [
+        item("Today", () => duplicateEntry(list[0])),
+        item("Next Week", () => duplicateEntry(list[0], "week")),
+        item("In Two Weeks", () => duplicateEntry(list[0], "2weeks")),
+        item("Next Month", () => duplicateEntry(list[0], "month")),
+      ]);
+
   // Transfers stay put: each is tied to its twin in the account it names.
   const others = accounts.filter((a) => a !== account);
   const moveLabel = many ? `Move ${list.length} Transactions` : "Move Transaction";
@@ -2002,8 +2021,7 @@ function openRowMenu(list, x, y) {
 
   menu.replaceChildren(
     copy,
-    item("Duplicate", () => duplicateEntry(list[0]), many ? "disabled" : ""),
-    item("Duplicate (Next Month)", () => duplicateEntry(list[0], { nextMonth: true }), many ? "disabled" : ""),
+    duplicate,
     item("Move up", () => moveEntry(list[0], -1).catch(fail), many || !sameDateNeighbor(list[0], -1) ? "disabled" : ""),
     item("Move down", () => moveEntry(list[0], 1).catch(fail), many || !sameDateNeighbor(list[0], 1) ? "disabled" : ""),
     divider(),

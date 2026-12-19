@@ -1475,10 +1475,11 @@ async function addEntry() {
     status: $("in-status"),
     notes: $("in-notes"),
   };
-  if (!(await addFrom(inputs))) return;
+  if (!(await addFrom(inputs))) return false;
   resetNewEntry(); // back to today's date for the next entry
   inputs.payee.focus();
   render();
+  return true;
 }
 
 // Empty the new-entry row; the date goes back to today only when asked (Add keeps it for the next entry).
@@ -1592,10 +1593,34 @@ function addDays(date, days) {
   return [next.getFullYear(), String(next.getMonth() + 1).padStart(2, "0"), String(next.getDate()).padStart(2, "0")].join("-");
 }
 
+// The new-entry row holds something typed or duplicated that has not been added yet.
+function newEntryPending() {
+  return ["in-payee", "in-category", "in-debit", "in-credit", "in-notes"].some((id) => $(id).value.trim());
+}
+
+// Before a duplicate takes the place of an unsaved new-entry row: "save" it first, "discard" it, or "" to
+// cancel and keep it.
+function askPendingEntry() {
+  const dialog = $("dup-dialog");
+  const payee = $("in-payee").value.trim() || "An entry";
+  const amount = $("in-debit").value || $("in-credit").value;
+  $("dup-what").textContent =
+    payee + (amount ? " (" + amount + ")" : "") +
+    " is in the new-entry row and has not been added. Save it before the duplicate takes its place?";
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }));
+}
+
 // Copy an entry into the new-entry row, not saved until Add: dated today with the same status, or a week,
 // two weeks or a month after the original (ahead: "week", "2weeks", "month") and Follow Up, a payment that has
 // not happened yet.
-function duplicateEntry(entry, ahead = null) {
+async function duplicateEntry(entry, ahead = null) {
+  if (!isMobile() && newEntryPending()) {
+    const choice = await askPendingEntry();
+    if (!choice) return; // Cancel: the unsaved entry stays
+    if (choice === "save" && !(await addEntry())) return; // it failed the checks: leave it to fix
+  }
   const date =
     ahead === "week" ? addDays(entry.date, 7)
     : ahead === "2weeks" ? addDays(entry.date, 14)
@@ -1917,8 +1942,8 @@ $("sh-cancel").addEventListener("click", () => $("sheet").close());
 $("sheet").addEventListener("click", (ev) => {
   if (ev.target === $("sheet")) $("sheet").close(); // a tap on the backdrop
 });
-$("sh-duplicate").addEventListener("click", () => duplicateEntry(sheetEntry));
-$("sh-next-month").addEventListener("click", () => duplicateEntry(sheetEntry, "month"));
+$("sh-duplicate").addEventListener("click", () => duplicateEntry(sheetEntry).catch(fail));
+$("sh-next-month").addEventListener("click", () => duplicateEntry(sheetEntry, "month").catch(fail));
 $("sh-move").addEventListener("click", sheetMoveList);
 $("sh-delete").addEventListener("click", () => {
   const e = sheetEntry;
@@ -2005,10 +2030,10 @@ function openRowMenu(list, x, y) {
   const duplicate = many
     ? item("Duplicate", () => {}, "disabled")
     : flyout("Duplicate", [
-        item("Today", () => duplicateEntry(list[0])),
-        item("Next Week", () => duplicateEntry(list[0], "week")),
-        item("In Two Weeks", () => duplicateEntry(list[0], "2weeks")),
-        item("Next Month", () => duplicateEntry(list[0], "month")),
+        item("Today", () => duplicateEntry(list[0]).catch(fail)),
+        item("Next Week", () => duplicateEntry(list[0], "week").catch(fail)),
+        item("In Two Weeks", () => duplicateEntry(list[0], "2weeks").catch(fail)),
+        item("Next Month", () => duplicateEntry(list[0], "month").catch(fail)),
       ]);
 
   // Transfers stay put: each is tied to its twin in the account it names.

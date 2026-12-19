@@ -104,6 +104,16 @@
     </form>
   </dialog>
 
+  <dialog id="dup-dialog" class="box" aria-labelledby="dup-name">
+    <h2 id="dup-name">Unsaved entry</h2>
+    <p id="dup-what"></p>
+    <form method="dialog">
+      <button type="submit" value="">Cancel</button>
+      <button type="submit" value="discard" class="danger">Discard it</button>
+      <button type="submit" value="save" autofocus>Save it</button>
+    </form>
+  </dialog>
+
   <dialog id="sync-dialog" class="box" aria-labelledby="sync-name">
     <h2 id="sync-name">Google Drive Sync</h2>
     <p id="sync-text"></p>

@@ -48,6 +48,7 @@
   --amber: #e3b54a;
   --amber-strong: #e8a900;
   --amber-mark: #4a3600; /* the ! on an amber warning triangle */
+  --bar: #2e7d32; /* the phone edit page's top bar, under white icons */
   --amber-muted: #a08a40;
   --amber-ink: #5c4500;
   --amber-ink-2: #7a5600;
@@ -102,6 +103,7 @@
   --amber: #d6a63c;
   --amber-strong: #f0bd2c;
   --amber-mark: #2a2000;
+  --bar: #2b6a31;
   --amber-muted: #b89a48;
   --amber-ink: #f2d58a;
   --amber-ink-2: #e8c56a;
@@ -1249,29 +1251,79 @@ tbody tr.cp-changed td:first-child {
     padding-bottom: 0.6rem;
   }
 
-  /* The add/edit sheet rises from the bottom. 16px fields stop phones zooming in on focus. */
+  /* The add/edit page fills the screen. 16px fields stop phones zooming in on focus. */
   #sheet {
     box-sizing: border-box;
     width: 100%;
     max-width: 100%;
-    max-height: 92vh;
-    margin: auto 0 0;
-    padding: 0.9rem 1rem 1rem;
+    height: 100%;
+    max-height: 100%;
+    margin: 0;
+    padding: 0;
     border: 0;
-    border-radius: 16px 16px 0 0;
     color: var(--ink);
     background: var(--surface);
-    box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.2);
   }
 
-  #sheet::backdrop {
-    background: rgba(0, 0, 0, 0.32);
+  #sheet-form {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
   }
 }
 
+/* Top bar: back arrow, title, check. */
+#sheet .sheet-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: env(safe-area-inset-top) 0.25rem 0;
+  min-height: 56px;
+  color: #fff;
+  background: var(--bar);
+}
+
+#sheet .sheet-bar button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: none;
+}
+
+#sheet .sheet-bar button:active {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+#sheet .sheet-bar svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#sheet .sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+}
+
 #sheet h2 {
-  margin: 0 0 0.6rem;
-  font-size: 1rem;
+  flex: 1;
+  min-width: 0;
+  margin: 0 0.25rem;
+  overflow: hidden;
+  font-size: 1.15rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   outline: none;
 }
 
@@ -1338,7 +1390,6 @@ tbody tr.cp-changed td:first-child {
 #sh-status .on[value="F"] { color: var(--amber-ink); background: var(--amber-bg); font-weight: 700; }
 #sh-status .on[value="R"] { color: var(--pos); background: var(--pos-bg); font-weight: 700; }
 
-#sheet .sheet-buttons,
 #sh-actions,
 #sh-move-list {
   display: flex;
@@ -1361,7 +1412,6 @@ tbody tr.cp-changed td:first-child {
   display: none;
 }
 
-#sheet .sheet-buttons button,
 #sh-actions button,
 #sh-move-list button {
   flex: 1;
@@ -1373,12 +1423,6 @@ tbody tr.cp-changed td:first-child {
   font-weight: 600;
   color: var(--ink-2);
   background: var(--row-alt);
-}
-
-#sheet button.primary {
-  color: #fff;
-  border-color: var(--pos);
-  background: var(--pos);
 }
 
 #sheet button.danger {

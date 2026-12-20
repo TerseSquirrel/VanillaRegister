@@ -6,7 +6,7 @@ const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.6.10";
+const APP_VERSION = "0.6.11";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.

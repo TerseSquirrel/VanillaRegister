@@ -154,7 +154,12 @@
   </div>
   <dialog id="sheet" aria-labelledby="sheet-title">
     <form id="sheet-form">
-      <h2 id="sheet-title" tabindex="-1" autofocus>New transaction</h2>
+      <div class="sheet-bar">
+        <button type="button" id="sh-cancel" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg></button>
+        <h2 id="sheet-title" tabindex="-1" autofocus>New transaction</h2>
+        <button type="submit" id="sh-save" aria-label="Save" title="Save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
+      </div>
+      <div class="sheet-body">
       <label class="field">Payee<input type="text" id="sh-payee" list="payee-list" autocomplete="off"></label>
       <div class="pair">
         <label class="field">Date<input type="date" id="sh-date"></label>
@@ -166,10 +171,6 @@
       </div>
       <label class="field category">Category<input type="text" id="sh-category" list="category-list" autocomplete="off"></label>
       <label class="field notes">Notes<input type="text" id="sh-notes" list="notes-list" autocomplete="off"></label>
-      <div class="sheet-buttons">
-        <button type="button" id="sh-cancel">Cancel</button>
-        <button type="submit" class="primary">Save</button>
-      </div>
       <div id="sh-actions">
         <button type="button" id="sh-duplicate">Duplicate</button>
         <button type="button" id="sh-next-month">Next month</button>
@@ -177,6 +178,7 @@
         <button type="button" id="sh-delete" class="danger">Delete</button>
       </div>
       <div id="sh-move-list" hidden></div>
+      </div>
     </form>
   </dialog>
 

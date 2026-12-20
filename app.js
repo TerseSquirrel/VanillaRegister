@@ -6,7 +6,7 @@ const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.6.9";
+const APP_VERSION = "0.7.0";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -292,17 +292,24 @@ async function deleteAccount() {
 }
 
 // Each account's current balance (entries dated today or earlier), for the account menu.
+// Each account's balance today, and how many of its entries dated today or earlier are still Follow Up (the
+// status bar's unreconciled past transactions).
 async function accountBalances() {
   const all = await request(db.transaction(STORE).objectStore(STORE).getAll());
   const today = todayString();
   const sums = new Map();
-  for (const e of all) if (e.date <= today) sums.set(e.account, (sums.get(e.account) ?? 0) + e.credit - e.debit);
-  return sums;
+  const due = new Map();
+  for (const e of all) {
+    if (e.date > today) continue;
+    sums.set(e.account, (sums.get(e.account) ?? 0) + e.credit - e.debit);
+    if (e.status === "F") due.set(e.account, (due.get(e.account) ?? 0) + 1);
+  }
+  return { sums, due };
 }
 
 async function openAccountMenu() {
   const menu = $("account-menu");
-  const sums = await accountBalances();
+  const { sums, due } = await accountBalances();
   const item = (label, action, extra = "") => {
     const li = document.createElement("li");
     li.className = "item " + extra;
@@ -327,6 +334,15 @@ async function openAccountMenu() {
   const rows = accounts.map((a) => {
     const name = document.createElement("span");
     name.textContent = a.name;
+    const count = due.get(a.id) ?? 0;
+    if (count) {
+      const warn = document.createElement("span");
+      warn.className = "menu-due";
+      warn.title = `${count} unreconciled past transaction${count === 1 ? "" : "s"}`;
+      warn.setAttribute("aria-label", warn.title);
+      warn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3L22.5 21H1.5z"/><path class="mark" d="M12 10v5M12 17.6v.1"/></svg>';
+      name.append(warn);
+    }
     const amount = document.createElement("span");
     const cents = sums.get(a.id) ?? 0;
     amount.className = "menu-amount " + signClass(cents);
@@ -794,7 +810,8 @@ function fitPayeeToAccount(payee, notes) {
 function autofillFrom(payee, debit, credit, notes, category, excludeId = null) {
   const key = payee.value.trim().toLowerCase();
   if (!key) return;
-  if (!category.value && otherAccountNamed(key)) {
+  // An account picked as the payee makes it a transfer, replacing any category already there (#60).
+  if (otherAccountNamed(key) && !isTransferCategory(category.value)) {
     category.value = TRANSFER;
     category.dispatchEvent(new Event("input")); // the payee field now suggests accounts
   }
@@ -1475,10 +1492,11 @@ async function addEntry() {
     status: $("in-status"),
     notes: $("in-notes"),
   };
-  if (!(await addFrom(inputs))) return;
+  if (!(await addFrom(inputs))) return false;
   resetNewEntry(); // back to today's date for the next entry
   inputs.payee.focus();
   render();
+  return true;
 }
 
 // Empty the new-entry row; the date goes back to today only when asked (Add keeps it for the next entry).
@@ -1585,14 +1603,47 @@ function nextMonth(date) {
   return [next.getFullYear(), String(next.getMonth() + 1).padStart(2, "0"), String(next.getDate()).padStart(2, "0")].join("-");
 }
 
-// Copy an entry into the new-entry row, not saved until Add: dated today with the same status, or with
-// nextMonth, a month after the original and Follow Up (a payment that has not happened yet).
-function duplicateEntry(entry, { nextMonth: ahead = false } = {}) {
-  const copy = {
-    ...entry,
-    date: ahead ? nextMonth(entry.date) : todayString(),
-    status: ahead ? DEFAULT_STATUS : entry.status,
-  };
+// A number of days after a date.
+function addDays(date, days) {
+  const [y, m, d] = date.split("-").map(Number);
+  const next = new Date(y, m - 1, d + days);
+  return [next.getFullYear(), String(next.getMonth() + 1).padStart(2, "0"), String(next.getDate()).padStart(2, "0")].join("-");
+}
+
+// The new-entry row holds something typed or duplicated that has not been added yet.
+function newEntryPending() {
+  return ["in-payee", "in-category", "in-debit", "in-credit", "in-notes"].some((id) => $(id).value.trim());
+}
+
+// Before a duplicate takes the place of an unsaved new-entry row: "save" it first, "discard" it, or "" to
+// cancel and keep it.
+function askPendingEntry() {
+  const dialog = $("dup-dialog");
+  const payee = $("in-payee").value.trim() || "An entry";
+  const amount = $("in-debit").value || $("in-credit").value;
+  $("dup-what").textContent =
+    payee + (amount ? " (" + amount + ")" : "") +
+    " is in the new-entry row and has not been added. Save it before the duplicate takes its place?";
+  dialog.returnValue = "";
+  dialog.showModal();
+  return new Promise((resolve) => dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true }));
+}
+
+// Copy an entry into the new-entry row, not saved until Add: dated today with the same status, or a week,
+// two weeks or a month after the original (ahead: "week", "2weeks", "month") and Follow Up, a payment that has
+// not happened yet.
+async function duplicateEntry(entry, ahead = null) {
+  if (!isMobile() && newEntryPending()) {
+    const choice = await askPendingEntry();
+    if (!choice) return; // Cancel: the unsaved entry stays
+    if (choice === "save" && !(await addEntry())) return; // it failed the checks: leave it to fix
+  }
+  const date =
+    ahead === "week" ? addDays(entry.date, 7)
+    : ahead === "2weeks" ? addDays(entry.date, 14)
+    : ahead === "month" ? nextMonth(entry.date)
+    : todayString();
+  const copy = { ...entry, date, status: ahead ? DEFAULT_STATUS : entry.status };
   if (isMobile()) return openSheet(null, copy, "sh-date");
   $("in-date").value = copy.date;
   $("in-payee").value = copy.payee;
@@ -1908,8 +1959,8 @@ $("sh-cancel").addEventListener("click", () => $("sheet").close());
 $("sheet").addEventListener("click", (ev) => {
   if (ev.target === $("sheet")) $("sheet").close(); // a tap on the backdrop
 });
-$("sh-duplicate").addEventListener("click", () => duplicateEntry(sheetEntry));
-$("sh-next-month").addEventListener("click", () => duplicateEntry(sheetEntry, { nextMonth: true }));
+$("sh-duplicate").addEventListener("click", () => duplicateEntry(sheetEntry).catch(fail));
+$("sh-next-month").addEventListener("click", () => duplicateEntry(sheetEntry, "month").catch(fail));
 $("sh-move").addEventListener("click", sheetMoveList);
 $("sh-delete").addEventListener("click", () => {
   const e = sheetEntry;
@@ -1992,6 +2043,16 @@ function openRowMenu(list, x, y) {
     item("CSV (w/Header)", () => copyEntries(list, "csv", true).catch(fail)),
   ]);
 
+  // A copy in the new-entry row, dated today or after the original (each date reads after "Duplicate").
+  const duplicate = many
+    ? item("Duplicate", () => {}, "disabled")
+    : flyout("Duplicate", [
+        item("Today", () => duplicateEntry(list[0]).catch(fail)),
+        item("Next Week", () => duplicateEntry(list[0], "week").catch(fail)),
+        item("In Two Weeks", () => duplicateEntry(list[0], "2weeks").catch(fail)),
+        item("Next Month", () => duplicateEntry(list[0], "month").catch(fail)),
+      ]);
+
   // Transfers stay put: each is tied to its twin in the account it names.
   const others = accounts.filter((a) => a !== account);
   const moveLabel = many ? `Move ${list.length} Transactions` : "Move Transaction";
@@ -2002,8 +2063,7 @@ function openRowMenu(list, x, y) {
 
   menu.replaceChildren(
     copy,
-    item("Duplicate", () => duplicateEntry(list[0]), many ? "disabled" : ""),
-    item("Duplicate (Next Month)", () => duplicateEntry(list[0], { nextMonth: true }), many ? "disabled" : ""),
+    duplicate,
     item("Move up", () => moveEntry(list[0], -1).catch(fail), many || !sameDateNeighbor(list[0], -1) ? "disabled" : ""),
     item("Move down", () => moveEntry(list[0], 1).catch(fail), many || !sameDateNeighbor(list[0], 1) ? "disabled" : ""),
     divider(),

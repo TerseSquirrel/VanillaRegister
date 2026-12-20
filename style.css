@@ -47,6 +47,7 @@
   --amber-bg-2: #fbf0cf;
   --amber: #e3b54a;
   --amber-strong: #e8a900;
+  --amber-mark: #4a3600; /* the ! on an amber warning triangle */
   --amber-muted: #a08a40;
   --amber-ink: #5c4500;
   --amber-ink-2: #7a5600;
@@ -100,6 +101,7 @@
   --amber-bg-2: #3a3020;
   --amber: #d6a63c;
   --amber-strong: #f0bd2c;
+  --amber-mark: #2a2000;
   --amber-muted: #b89a48;
   --amber-ink: #f2d58a;
   --amber-ink-2: #e8c56a;
@@ -199,7 +201,8 @@ h1 {
 
 /* Styled like the register: a header bar like the column headings, striped rows, a footer like the status bar. */
 dialog.box {
-  min-width: 24rem;
+  min-width: min(24rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem); /* fits a narrow phone */
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 3px;
@@ -224,7 +227,7 @@ dialog.box h2 {
 
 dialog.box dl {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr);
   margin: 0;
 }
 
@@ -249,6 +252,7 @@ dialog.box dt:nth-of-type(even) + dd {
 
 dialog.box a {
   color: var(--link);
+  overflow-wrap: anywhere; /* a long URL wraps instead of running off the box */
 }
 
 dialog.box form {
@@ -545,6 +549,28 @@ td.actions button + button {
 
 #title-input {
   font: inherit;
+}
+
+/* An account with Follow Up entries dated today or earlier: a small amber triangle after its name. */
+.menu .item .menu-due svg {
+  width: 0.85em;
+  height: 0.85em;
+  margin-left: 0.4em;
+  vertical-align: -0.05em;
+}
+
+.menu .item .menu-due path {
+  fill: var(--amber-strong);
+  stroke: var(--amber-strong);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.menu .item .menu-due path.mark {
+  fill: none;
+  stroke: var(--amber-mark);
+  stroke-width: 2.4;
+  stroke-linecap: round;
 }
 
 .menu .item .menu-amount {
@@ -1223,29 +1249,80 @@ tbody tr.cp-changed td:first-child {
     padding-bottom: 0.6rem;
   }
 
-  /* The add/edit sheet rises from the bottom. 16px fields stop phones zooming in on focus. */
+  /* The add/edit page fills the screen. 16px fields stop phones zooming in on focus. */
   #sheet {
     box-sizing: border-box;
     width: 100%;
     max-width: 100%;
-    max-height: 92vh;
-    margin: auto 0 0;
-    padding: 0.9rem 1rem 1rem;
+    height: 100%;
+    max-height: 100%;
+    margin: 0;
+    padding: 0;
     border: 0;
-    border-radius: 16px 16px 0 0;
     color: var(--ink);
     background: var(--surface);
-    box-shadow: 0 -6px 20px rgba(0, 0, 0, 0.2);
   }
 
-  #sheet::backdrop {
-    background: rgba(0, 0, 0, 0.32);
+  #sheet-form {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
   }
 }
 
+/* Top bar in the page colours: back arrow, title, check. */
+#sheet .sheet-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: env(safe-area-inset-top) 0.25rem 0;
+  min-height: 56px;
+  color: var(--ink);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+#sheet .sheet-bar button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: inherit;
+  background: none;
+}
+
+#sheet .sheet-bar button:active {
+  background: var(--row-alt);
+}
+
+#sheet .sheet-bar svg {
+  width: 26px;
+  height: 26px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#sheet .sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 1rem 1rem calc(1rem + env(safe-area-inset-bottom));
+}
+
 #sheet h2 {
-  margin: 0 0 0.6rem;
-  font-size: 1rem;
+  flex: 1;
+  min-width: 0;
+  margin: 0 0.25rem;
+  overflow: hidden;
+  font-size: 1.15rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   outline: none;
 }
 
@@ -1312,7 +1389,6 @@ tbody tr.cp-changed td:first-child {
 #sh-status .on[value="F"] { color: var(--amber-ink); background: var(--amber-bg); font-weight: 700; }
 #sh-status .on[value="R"] { color: var(--pos); background: var(--pos-bg); font-weight: 700; }
 
-#sheet .sheet-buttons,
 #sh-actions,
 #sh-move-list {
   display: flex;
@@ -1335,7 +1411,6 @@ tbody tr.cp-changed td:first-child {
   display: none;
 }
 
-#sheet .sheet-buttons button,
 #sh-actions button,
 #sh-move-list button {
   flex: 1;
@@ -1347,12 +1422,6 @@ tbody tr.cp-changed td:first-child {
   font-weight: 600;
   color: var(--ink-2);
   background: var(--row-alt);
-}
-
-#sheet button.primary {
-  color: #fff;
-  border-color: var(--pos);
-  background: var(--pos);
 }
 
 #sheet button.danger {

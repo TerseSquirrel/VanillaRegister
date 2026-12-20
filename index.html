@@ -104,6 +104,16 @@
     </form>
   </dialog>
 
+  <dialog id="dup-dialog" class="box" aria-labelledby="dup-name">
+    <h2 id="dup-name">Unsaved entry</h2>
+    <p id="dup-what"></p>
+    <form method="dialog">
+      <button type="submit" value="">Cancel</button>
+      <button type="submit" value="discard" class="danger">Discard it</button>
+      <button type="submit" value="save" autofocus>Save it</button>
+    </form>
+  </dialog>
+
   <dialog id="sync-dialog" class="box" aria-labelledby="sync-name">
     <h2 id="sync-name">Google Drive Sync</h2>
     <p id="sync-text"></p>
@@ -129,7 +139,7 @@
     <dl>
       <dt>By</dt><dd>Damon Achey</dd>
       <dt>Version</dt><dd id="about-version"></dd>
-      <dt>Website</dt><dd><a href="https://TerseSquirrel.com" target="_blank" rel="noopener">https://TerseSquirrel.com</a></dd>
+      <dt>Website</dt><dd><a href="https://TerseSquirrel.com/VanillaRegister/" target="_blank" rel="noopener">https://TerseSquirrel.com/VanillaRegister/</a></dd>
       <dt>Source</dt><dd><a href="https://github.com/TerseSquirrel/VanillaRegister" target="_blank" rel="noopener">https://github.com/TerseSquirrel/VanillaRegister</a></dd>
     </dl>
     <form method="dialog"><button type="submit" autofocus>Close</button></form>
@@ -144,7 +154,12 @@
   </div>
   <dialog id="sheet" aria-labelledby="sheet-title">
     <form id="sheet-form">
-      <h2 id="sheet-title" tabindex="-1" autofocus>New transaction</h2>
+      <div class="sheet-bar">
+        <button type="button" id="sh-cancel" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg></button>
+        <h2 id="sheet-title" tabindex="-1" autofocus>New transaction</h2>
+        <button type="submit" id="sh-save" aria-label="Save" title="Save"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg></button>
+      </div>
+      <div class="sheet-body">
       <label class="field">Payee<input type="text" id="sh-payee" list="payee-list" autocomplete="off"></label>
       <div class="pair">
         <label class="field">Date<input type="date" id="sh-date"></label>
@@ -156,10 +171,6 @@
       </div>
       <label class="field category">Category<input type="text" id="sh-category" list="category-list" autocomplete="off"></label>
       <label class="field notes">Notes<input type="text" id="sh-notes" list="notes-list" autocomplete="off"></label>
-      <div class="sheet-buttons">
-        <button type="button" id="sh-cancel">Cancel</button>
-        <button type="submit" class="primary">Save</button>
-      </div>
       <div id="sh-actions">
         <button type="button" id="sh-duplicate">Duplicate</button>
         <button type="button" id="sh-next-month">Next month</button>
@@ -167,6 +178,7 @@
         <button type="button" id="sh-delete" class="danger">Delete</button>
       </div>
       <div id="sh-move-list" hidden></div>
+      </div>
     </form>
   </dialog>
 

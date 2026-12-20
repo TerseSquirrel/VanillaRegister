@@ -450,8 +450,12 @@ syncChannel?.addEventListener("message", ({ data }) => {
   if (d.open && $("sync-prompt-go").hidden === false) d.close("shared");
 });
 
+// With no token the poll can't sync. A quiet hour lets the token run out with nothing to set off the popup, so the
+// status bar says it then: the last sync time stays, with "Tap to sync" after it.
 setInterval(() => {
-  if (syncState && !document.hidden && haveToken()) syncNow();
+  if (!syncState || document.hidden) return;
+  if (haveToken()) syncNow();
+  else if (syncStatus === "synced") showSync("reconnect");
 }, SYNC_POLL);
 
 // ── Status bar and the sync dialog ──────────────────────────────────────────
@@ -461,8 +465,15 @@ function showSync(status, detail = "") {
   if (status === "synced") lastSynced = new Date();
   const el = $("status-sync");
   el.hidden = !syncState;
-  el.classList.toggle("action", status === "reconnect" || status === "error");
-  el.textContent =
+  const stale = status === "reconnect" && lastSynced; // synced before, Google now wants a tap
+  el.classList.toggle("action", (status === "reconnect" && !stale) || status === "error");
+  el.classList.toggle("stale", !!stale);
+  if (stale) {
+    const link = document.createElement("span");
+    link.className = "link";
+    link.textContent = "Tap to sync";
+    el.replaceChildren(`Synced ${lastSynced.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })} · `, link);
+  } else el.textContent =
     status === "syncing"
       ? "Syncing…"
       : status === "synced"

@@ -1458,6 +1458,17 @@ tbody tr.cp-changed td:first-child {
   cursor: pointer;
 }
 
+/* Synced earlier, token since run out: the time stays plain, "Tap to sync" reads as the link. */
+#status-sync.stale {
+  cursor: pointer;
+}
+
+#status-sync .link {
+  color: var(--link);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
 #sync-dialog p {
   padding-bottom: 0.75rem;
 }

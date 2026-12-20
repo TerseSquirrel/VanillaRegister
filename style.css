@@ -48,7 +48,6 @@
   --amber: #e3b54a;
   --amber-strong: #e8a900;
   --amber-mark: #4a3600; /* the ! on an amber warning triangle */
-  --bar: #2e7d32; /* the phone edit page's top bar, under white icons */
   --amber-muted: #a08a40;
   --amber-ink: #5c4500;
   --amber-ink-2: #7a5600;
@@ -103,7 +102,6 @@
   --amber: #d6a63c;
   --amber-strong: #f0bd2c;
   --amber-mark: #2a2000;
-  --bar: #2b6a31;
   --amber-muted: #b89a48;
   --amber-ink: #f2d58a;
   --amber-ink-2: #e8c56a;
@@ -1272,15 +1270,16 @@ tbody tr.cp-changed td:first-child {
   }
 }
 
-/* Top bar: back arrow, title, check. */
+/* Top bar in the page colours: back arrow, title, check. */
 #sheet .sheet-bar {
   display: flex;
   align-items: center;
   gap: 0.25rem;
   padding: env(safe-area-inset-top) 0.25rem 0;
   min-height: 56px;
-  color: #fff;
-  background: var(--bar);
+  color: var(--ink);
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
 }
 
 #sheet .sheet-bar button {
@@ -1296,7 +1295,7 @@ tbody tr.cp-changed td:first-child {
 }
 
 #sheet .sheet-bar button:active {
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--row-alt);
 }
 
 #sheet .sheet-bar svg {

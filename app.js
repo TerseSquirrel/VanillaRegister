@@ -6,7 +6,7 @@ const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.7.1";
+const APP_VERSION = "0.7.2";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -349,7 +349,15 @@ async function openAccountMenu() {
     amount.textContent = dollars(cents);
     return item([name, amount], () => openAccount(a.id).catch(fail), a === account ? "current" : "");
   });
+  // On a phone the menu fills the screen under a bar with a back arrow; picking an account is the choice.
+  const bar = document.createElement("li");
+  bar.className = "sheet-bar";
+  bar.setAttribute("role", "presentation");
+  bar.innerHTML =
+    '<button type="button" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg></button><h2>Accounts</h2>';
+  bar.querySelector("button").addEventListener("click", closeRowMenu);
   menu.replaceChildren(
+    bar,
     ...rows,
     ...(rows.length ? [divider()] : []),
     item("New account…", () => newAccount().catch(fail)),
@@ -2118,7 +2126,13 @@ document.addEventListener("contextmenu", (ev) => {
   if (!ev.target.closest("#entries tr:not(.editing)")) closeRowMenu();
 });
 window.addEventListener("blur", closeRowMenu);
-window.addEventListener("resize", closeRowMenu);
+// Only a width change moves the menus out of place; a phone's address bar hiding changes the height alone.
+let menuWidth = innerWidth;
+window.addEventListener("resize", () => {
+  if (innerWidth === menuWidth) return;
+  menuWidth = innerWidth;
+  closeRowMenu();
+});
 
 function fail(err) {
   console.error(err);

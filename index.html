@@ -135,14 +135,22 @@
   </dialog>
 
   <dialog id="about" class="box" aria-labelledby="about-name">
-    <h2 id="about-name">Terse Squirrel - Vanilla Register</h2>
-    <dl>
-      <dt>By</dt><dd>Damon Achey</dd>
-      <dt>Version</dt><dd id="about-version"></dd>
-      <dt>Website</dt><dd><a href="https://TerseSquirrel.com/VanillaRegister/" target="_blank" rel="noopener">https://TerseSquirrel.com/VanillaRegister/</a></dd>
-      <dt>Source</dt><dd><a href="https://github.com/TerseSquirrel/VanillaRegister" target="_blank" rel="noopener">https://github.com/TerseSquirrel/VanillaRegister</a></dd>
-    </dl>
-    <form method="dialog"><button type="submit" autofocus>Close</button></form>
+    <form method="dialog" class="sheet-bar">
+      <button type="submit" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg></button>
+      <h2>About</h2>
+    </form>
+    <div class="about-body">
+      <img class="about-icon" src="icons/icon.svg" alt="" width="72" height="72">
+      <h2 id="about-name" tabindex="-1" autofocus>Vanilla Register</h2>
+      <p class="about-by">Terse Squirrel · by Damon Achey</p>
+      <p class="about-version">Version <span id="about-version"></span></p>
+      <ul class="about-links">
+        <li><a href="https://TerseSquirrel.com/VanillaRegister/" target="_blank" rel="noopener"><span>Website</span><span class="url">TerseSquirrel.com/VanillaRegister</span></a></li>
+        <li><a href="https://github.com/TerseSquirrel/VanillaRegister" target="_blank" rel="noopener"><span>Source code</span><span class="url">github.com/TerseSquirrel/VanillaRegister</span></a></li>
+        <li><a href="https://TerseSquirrel.com/" target="_blank" rel="noopener"><span>More from Terse Squirrel</span><span class="url">TerseSquirrel.com</span></a></li>
+      </ul>
+    </div>
+    <form method="dialog" class="about-close"><button type="submit">Close</button></form>
   </dialog>
 
   <!-- Phones: add button, the bar for picking several cards, and the add/edit sheet. -->

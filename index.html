@@ -114,6 +114,16 @@
     </form>
   </dialog>
 
+  <dialog id="discard-dialog" class="box" aria-labelledby="discard-name">
+    <h2 id="discard-name">Unsaved changes</h2>
+    <p id="discard-what"></p>
+    <form method="dialog">
+      <button type="submit" value="">Keep editing</button>
+      <button type="submit" value="discard" class="danger">Discard</button>
+      <button type="submit" value="save" autofocus>Save</button>
+    </form>
+  </dialog>
+
   <dialog id="sync-dialog" class="box" aria-labelledby="sync-name">
     <h2 id="sync-name">Google Drive Sync</h2>
     <p id="sync-text"></p>

@@ -6,7 +6,7 @@ const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.7.2";
+const APP_VERSION = "0.7.3";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -1859,6 +1859,8 @@ function wireTouch(tr, e) {
 // The sheet: one form for adding and editing on a phone. One Amount with a Debit/Credit switch stands in for
 // the two columns; sheetDebit and sheetCredit let it share readRow, validate and autofill with the table.
 let sheetEntry = null; // the entry being edited; null when adding
+let sheetStart = ""; // the fields as the sheet opened, to tell whether anything changed
+let sheetCopy = false; // a duplicate: not saved anywhere yet, so leaving loses it even unchanged
 let sheetType = "debit";
 let sheetStatus = DEFAULT_STATUS;
 
@@ -1924,7 +1926,49 @@ function openSheet(entry, values = entry, focusId = null) {
   const others = accounts.filter((a) => a !== account);
   $("sh-move").disabled = !entry || entry.transfer || !others.length; // transfers stay tied to their twin
   sheet.showModal();
+  sheetStart = sheetSnapshot();
+  sheetCopy = !entry && !!values;
   if (focusId) $(focusId).focus();
+}
+
+function sheetSnapshot() {
+  const ids = ["sh-date", "sh-payee", "sh-category", "sh-notes", "sh-amount"];
+  return JSON.stringify([...ids.map((id) => $(id).value), sheetDebit.value, sheetCredit.value, sheetStatus]);
+}
+
+function sheetDirty() {
+  return sheetCopy || sheetSnapshot() !== sheetStart;
+}
+
+// Leave the sheet (back arrow, backdrop, Escape or the phone's back), asking first when that would lose a new
+// entry, a duplicate or an edit. Resolves true once the sheet is closed, false when the person keeps editing.
+async function leaveSheet() {
+  const sheet = $("sheet");
+  if (!sheet.open) return true;
+  if (!sheetDirty()) {
+    sheet.close();
+    return true;
+  }
+  const dialog = $("discard-dialog");
+  $("discard-what").textContent = sheetEntry
+    ? "Your changes to this transaction have not been saved."
+    : sheetCopy
+      ? "This duplicate has not been saved yet."
+      : "This new transaction has not been saved yet.";
+  dialog.returnValue = "";
+  dialog.showModal();
+  const choice = await new Promise((resolve) =>
+    dialog.addEventListener("close", () => resolve(dialog.returnValue), { once: true })
+  );
+  if (choice === "discard") {
+    sheet.close();
+    return true;
+  }
+  if (choice === "save") {
+    await saveSheet();
+    return !sheet.open;
+  }
+  return false;
 }
 
 async function saveSheet() {
@@ -1963,12 +2007,35 @@ $("sheet-form").addEventListener("submit", (ev) => {
   ev.preventDefault();
   saveSheet().catch(fail);
 });
-$("sh-cancel").addEventListener("click", () => $("sheet").close());
+$("sh-cancel").addEventListener("click", () => leaveSheet().catch(fail));
 $("sheet").addEventListener("click", (ev) => {
-  if (ev.target === $("sheet")) $("sheet").close(); // a tap on the backdrop
+  if (ev.target === $("sheet")) leaveSheet().catch(fail); // a tap on the backdrop
 });
-$("sh-duplicate").addEventListener("click", () => duplicateEntry(sheetEntry).catch(fail));
-$("sh-next-month").addEventListener("click", () => duplicateEntry(sheetEntry, "month").catch(fail));
+// Escape, or the phone's back gesture, asks the same way instead of closing at once.
+// Chrome lets a page stop that close only after a tap or key since the sheet opened; when it cannot be stopped,
+// the sheet opens again with its fields as they were and asks.
+$("sheet").addEventListener("cancel", (ev) => {
+  if (ev.cancelable) {
+    ev.preventDefault();
+    return void leaveSheet().catch(fail);
+  }
+  if (!sheetDirty()) return;
+  $("sheet").addEventListener(
+    "close",
+    () => {
+      $("sheet").showModal();
+      leaveSheet().catch(fail);
+    },
+    { once: true }
+  );
+});
+// Duplicating from an edited entry copies the saved one, so unsaved edits are asked about first.
+const duplicateFromSheet = async (ahead) => {
+  const e = sheetEntry;
+  if (await leaveSheet()) await duplicateEntry(e, ahead);
+};
+$("sh-duplicate").addEventListener("click", () => duplicateFromSheet().catch(fail));
+$("sh-next-month").addEventListener("click", () => duplicateFromSheet("month").catch(fail));
 $("sh-move").addEventListener("click", sheetMoveList);
 $("sh-delete").addEventListener("click", () => {
   const e = sheetEntry;

@@ -71,13 +71,13 @@ function driveClientId() {
 
 // ── Merging ─────────────────────────────────────────────────────────────────
 
-const SYNC_KINDS = ["accounts", "entries", "checkpoints"];
+const SYNC_KINDS = ["accounts", "entries", "checkpoints", "history"];
 
 async function localSnapshot() {
-  const [list, all, cps] = await Promise.all(
-    [ACCOUNTS, STORE, CHECKPOINTS].map((name) => request(db.transaction(name).objectStore(name).getAll()))
+  const [list, all, cps, hist] = await Promise.all(
+    [ACCOUNTS, STORE, CHECKPOINTS, HISTORY].map((name) => request(db.transaction(name).objectStore(name).getAll()))
   );
-  return { accounts: list, entries: all, checkpoints: cps };
+  return { accounts: list, entries: all, checkpoints: cps, history: hist };
 }
 
 // A record as text with its keys sorted, so the same record compares equal however it was built.
@@ -101,6 +101,24 @@ function sameMeta(a, b) {
   return canon({ stamps: a?.stamps ?? {}, gone: a?.gone ?? {} }) === canon({ stamps: b?.stamps ?? {}, gone: b?.gone ?? {} });
 }
 
+// History records as read from Drive: only whole ones, in the shape history.js writes.
+function cleanHistory(list) {
+  if (!Array.isArray(list)) return [];
+  const types = new Set(HISTORY_TYPES.map(([t]) => t));
+  return list
+    .filter((r) => r && typeof r.id === "string" && Number.isFinite(r.at) && types.has(r.type) && typeof r.text === "string")
+    .map((r) => ({
+      id: r.id,
+      at: r.at,
+      type: r.type,
+      account: typeof r.account === "string" ? r.account : null,
+      accountName: typeof r.accountName === "string" ? r.accountName : "",
+      text: r.text,
+      lines: Array.isArray(r.lines) ? r.lines.filter((x) => typeof x === "string") : [],
+      ...(typeof r.entry === "string" ? { entry: r.entry } : {}),
+    }));
+}
+
 // Stamps and gone marks as read from Drive: only numbers, every kind present.
 function cleanMeta(meta) {
   return Object.fromEntries(
@@ -120,7 +138,10 @@ function withLocalMeta(base, local, now = Date.now()) {
     for (const r of local[k]) stamps[k][r.id] = before.get(r.id) === canon(r) ? was[r.id] ?? 0 : now;
     gone[k] = { ...(base?.gone?.[k] ?? {}) };
     const here = new Set(local[k].map((r) => r.id));
-    for (const id of before.keys()) if (!here.has(id)) gone[k][id] = now;
+    // A history record past HISTORY_DAYS was dropped for its age, everywhere alike: no deletion to pass on.
+    const cutoff = historyCutoff(now);
+    const aged = (id) => k === "history" && base[k].find((r) => r.id === id).at < cutoff;
+    for (const id of before.keys()) if (!here.has(id) && !aged(id)) gone[k][id] = now;
   }
   return { ...local, stamps, gone };
 }
@@ -136,6 +157,7 @@ function mergeSync(base, local, remote, now = Date.now()) {
     const merged = [];
     const stamps = {};
     const gone = {};
+    const cutoff = historyCutoff(now);
     for (const id of new Set([...l.keys(), ...r.keys(), ...Object.keys(lg), ...Object.keys(rg)])) {
       const [lr, rr, lt, rt] = [l.get(id), r.get(id), ls[id] ?? 0, rs[id] ?? 0];
       let pick = lr ?? rr;
@@ -147,6 +169,7 @@ function mergeSync(base, local, remote, now = Date.now()) {
         else if (rt === lt && b.get(id) && canon(lr) === canon(b.get(id))) pick = rr; // no stamps to go by: the side that changed wins
       }
       const deleted = Math.max(lg[id] ?? -Infinity, rg[id] ?? -Infinity);
+      if (k === "history" && pick?.at < cutoff) continue; // too old to keep
       if (pick && !(deleted >= at)) {
         merged.push(pick);
         stamps[id] = at;
@@ -176,8 +199,9 @@ function mergeSync(base, local, remote, now = Date.now()) {
 async function applyLocal(data) {
   applyingRemote = true;
   try {
-    const tx = db.transaction([STORE, CHECKPOINTS, ACCOUNTS], "readwrite");
-    for (const name of [STORE, CHECKPOINTS, ACCOUNTS]) tx.objectStore(name).clear();
+    const tx = db.transaction([STORE, CHECKPOINTS, ACCOUNTS, HISTORY], "readwrite");
+    for (const name of [STORE, CHECKPOINTS, ACCOUNTS, HISTORY]) tx.objectStore(name).clear();
+    data.history.forEach((r) => tx.objectStore(HISTORY).put(r));
     data.accounts.forEach((a) => tx.objectStore(ACCOUNTS).put(a));
     data.entries.forEach((e) => tx.objectStore(STORE).put(e));
     data.checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).put(cp));
@@ -288,7 +312,7 @@ async function readDriveFile(id) {
   const res = await drive(`${DRIVE_API}/files/${id}?alt=media`);
   const data = await res.json();
   const { accounts: list, entries: all, checkpoints: cps } = readBackup(data);
-  return { accounts: list, entries: all, checkpoints: cps, stamps: cleanMeta(data.stamps), gone: cleanMeta(data.gone) };
+  return { accounts: list, entries: all, checkpoints: cps, history: cleanHistory(data.history), stamps: cleanMeta(data.stamps), gone: cleanMeta(data.gone) };
 }
 
 // ── Syncing ─────────────────────────────────────────────────────────────────

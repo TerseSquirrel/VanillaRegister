@@ -9,6 +9,7 @@ const FILES = [
   "index.html",
   "style.css",
   "app.js",
+  "history.js",
   "sync.js",
   "manifest.webmanifest",
   "icons/icon.svg",

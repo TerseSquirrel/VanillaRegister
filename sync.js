@@ -3,7 +3,10 @@
 // One file, vanilla-register.json in Drive's hidden app-data folder, holds every account (the same shape as an
 // Export). Each browser keeps the copy it last agreed with Drive (the base). A sync takes what changed here since
 // the base and what changed in Drive since the base, joins them record by record, writes the result to both sides,
-// and makes it the new base. A record changed on both sides keeps this browser's version.
+// and makes it the new base. Each side also carries when each record last changed (stamps) and when each deleted
+// record was deleted (gone), so the newer change wins, and a record missing from Drive with no deletion on record is
+// kept: Drive offers no write that fails when the file changed underneath it, so two browsers writing at once can
+// overwrite each other, and the next sync puts back what the losing write carried.
 //
 // Syncs run a few seconds after a change, when the page is hidden or comes back, and every 30 seconds while it
 // is on screen. A browser-only app gets no refresh token: Google's access token lasts about an hour, and getting
@@ -92,19 +95,66 @@ function sameData(a, b) {
   });
 }
 
-// Three-way join by id. A record missing from a side was deleted there (or never reached it).
-function mergeSync(base, local, remote) {
-  const out = {};
+const GONE_KEEP = 180 * 24 * 3600 * 1000; // how long a deletion is remembered
+
+function sameMeta(a, b) {
+  return canon({ stamps: a?.stamps ?? {}, gone: a?.gone ?? {} }) === canon({ stamps: b?.stamps ?? {}, gone: b?.gone ?? {} });
+}
+
+// Stamps and gone marks as read from Drive: only numbers, every kind present.
+function cleanMeta(meta) {
+  return Object.fromEntries(
+    SYNC_KINDS.map((k) => [k, Object.fromEntries(Object.entries(meta?.[k] ?? {}).filter(([, t]) => Number.isFinite(t)))])
+  );
+}
+
+// This browser's side of a sync: a record that differs from the base changed here now, and one in the base that is
+// missing here was deleted here now. A record with no stamp counts as older than any change (0).
+function withLocalMeta(base, local, now = Date.now()) {
+  const stamps = {};
+  const gone = {};
+  for (const k of SYNC_KINDS) {
+    const before = new Map((base?.[k] ?? []).map((r) => [r.id, canon(r)]));
+    const was = base?.stamps?.[k] ?? {};
+    stamps[k] = {};
+    for (const r of local[k]) stamps[k][r.id] = before.get(r.id) === canon(r) ? was[r.id] ?? 0 : now;
+    gone[k] = { ...(base?.gone?.[k] ?? {}) };
+    const here = new Set(local[k].map((r) => r.id));
+    for (const id of before.keys()) if (!here.has(id)) gone[k][id] = now;
+  }
+  return { ...local, stamps, gone };
+}
+
+// Join by id. The newer change wins; a deletion wins over a change made before it. A record missing from a side with
+// no deletion on record never reached it (or was overwritten there), so it is kept.
+function mergeSync(base, local, remote, now = Date.now()) {
+  const out = { stamps: {}, gone: {} };
   for (const k of SYNC_KINDS) {
     const index = (data) => new Map((data?.[k] ?? []).map((r) => [r.id, r]));
     const [b, l, r] = [index(base), index(local), index(remote)];
+    const [ls, rs, lg, rg] = [local.stamps, remote.stamps, local.gone, remote.gone].map((m) => m?.[k] ?? {});
     const merged = [];
-    for (const id of new Set([...l.keys(), ...r.keys(), ...b.keys()])) {
-      const [bs, ls, rs] = [b.get(id), l.get(id), r.get(id)].map((x) => (x ? canon(x) : undefined));
-      const pick = ls === rs ? l.get(id) : ls === bs ? r.get(id) : rs === bs ? l.get(id) : l.get(id) ?? r.get(id);
-      if (pick) merged.push(pick);
+    const stamps = {};
+    const gone = {};
+    for (const id of new Set([...l.keys(), ...r.keys(), ...Object.keys(lg), ...Object.keys(rg)])) {
+      const [lr, rr, lt, rt] = [l.get(id), r.get(id), ls[id] ?? 0, rs[id] ?? 0];
+      let pick = lr ?? rr;
+      let at = lr ? lt : rt;
+      if (lr && rr) {
+        const same = canon(lr) === canon(rr);
+        if (same) at = Math.max(lt, rt);
+        else if (rt > lt) [pick, at] = [rr, rt];
+        else if (rt === lt && b.get(id) && canon(lr) === canon(b.get(id))) pick = rr; // no stamps to go by: the side that changed wins
+      }
+      const deleted = Math.max(lg[id] ?? -Infinity, rg[id] ?? -Infinity);
+      if (pick && !(deleted >= at)) {
+        merged.push(pick);
+        stamps[id] = at;
+      } else if (deleted > now - GONE_KEEP) gone[id] = deleted;
     }
     out[k] = merged;
+    out.stamps[k] = stamps;
+    out.gone[k] = gone;
   }
   // Keep the result whole: nothing left in an account that is gone, no transfer pointing at a missing twin.
   const accountIds = new Set(out.accounts.map((a) => a.id));
@@ -116,6 +166,10 @@ function mergeSync(base, local, remote) {
     const { transfer, transferAccount, ...rest } = e;
     return rest;
   });
+  for (const k of SYNC_KINDS) {
+    const kept = new Set(out[k].map((x) => x.id));
+    out.stamps[k] = Object.fromEntries(Object.entries(out.stamps[k]).filter(([id]) => kept.has(id)));
+  }
   return out;
 }
 
@@ -232,8 +286,9 @@ async function driveVersion(id) {
 
 async function readDriveFile(id) {
   const res = await drive(`${DRIVE_API}/files/${id}?alt=media`);
-  const { accounts: list, entries: all, checkpoints: cps } = readBackup(await res.json());
-  return { accounts: list, entries: all, checkpoints: cps };
+  const data = await res.json();
+  const { accounts: list, entries: all, checkpoints: cps } = readBackup(data);
+  return { accounts: list, entries: all, checkpoints: cps, stamps: cleanMeta(data.stamps), gone: cleanMeta(data.gone) };
 }
 
 // ── Syncing ─────────────────────────────────────────────────────────────────
@@ -270,7 +325,7 @@ async function runSync() {
   if (!haveToken()) throw new ReconnectNeeded();
   showSync("syncing");
   const carried = changeCount; // changes made after this read wait for the next sync
-  const local = await localSnapshot();
+  const local = withLocalMeta(syncState.base, await localSnapshot());
   if (!syncState.fileId) {
     const found = await findDriveFile();
     if (found) {
@@ -288,7 +343,7 @@ async function runSync() {
   const merged = mergeSync(syncState.base, local, remote);
   if (!sameData(merged, local)) await applyLocal(merged);
   let newVersion = version;
-  if (!sameData(merged, remote)) newVersion = (await updateDriveFile(syncState.fileId, merged)).version;
+  if (!sameData(merged, remote) || !sameMeta(merged, remote)) newVersion = (await updateDriveFile(syncState.fileId, merged)).version;
   Object.assign(syncState, { version: newVersion, base: merged });
   await saveSyncState();
   syncedCount = carried;

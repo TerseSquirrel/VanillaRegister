@@ -86,7 +86,7 @@ function payeeOf(e) {
 }
 
 function entryLine(e) {
-  return `${shortDate(e.date)} · ${payeeOf(e)} · ${amountText(e)}`;
+  return `${historyDate(e.date)} · ${payeeOf(e)} · ${amountText(e)}`;
 }
 
 // One record per thing done. label: a text that stands for the whole change (an import).
@@ -165,7 +165,7 @@ function describeChanges(before, after, label) {
       continue;
     }
     const lines = [];
-    if (fields.includes("date")) lines.push(`Date ${shortDate(was.date)} → ${shortDate(e.date)}`);
+    if (fields.includes("date")) lines.push(`Date ${historyDate(was.date)} → ${historyDate(e.date)}`);
     if (fields.includes("payee")) lines.push(`Payee "${payeeOf(was)}" → "${payeeOf(e)}"`);
     if (fields.includes("debit") || fields.includes("credit")) lines.push(`Amount ${amountText(was)} → ${amountText(e)}`);
     if (fields.includes("category")) lines.push(`Category "${was.category || "none"}" → "${e.category || "none"}"`);
@@ -188,7 +188,7 @@ function describeChanges(before, after, label) {
   }
   for (const e of en.added) {
     if (!take(e)) continue;
-    add("added", e.account, `Added ${what(e)}`, { lines: [shortDate(e.date), ...transferNote(e)], entry: e.id });
+    add("added", e.account, `Added ${what(e)}`, { lines: [historyDate(e.date), ...transferNote(e)], entry: e.id });
   }
   const deleted = new Map();
   for (const e of en.removed) {
@@ -196,15 +196,15 @@ function describeChanges(before, after, label) {
     deleted.set(e.account, [...(deleted.get(e.account) ?? []), e]);
   }
   for (const list of deleted.values()) {
-    if (list.length === 1) add("deleted", list[0].account, `Deleted ${what(list[0])}`, { lines: [shortDate(list[0].date), ...transferNote(list[0])] });
+    if (list.length === 1) add("deleted", list[0].account, `Deleted ${what(list[0])}`, { lines: [historyDate(list[0].date), ...transferNote(list[0])] });
     else add("deleted", list[0].account, `Deleted ${plural(list.length, "transaction")}`, { lines: list.map(entryLine) });
   }
 
   // Checkpoints. Setting one can also take over part of the next one; that is part of setting it.
-  for (const c of cp.added) add("other", c.account, `Set a checkpoint at ${shortDate(c.date)}`);
-  for (const c of cp.removed) if (!goneAccounts.has(c.account)) add("other", c.account, `Removed the checkpoint at ${shortDate(c.date)}`);
+  for (const c of cp.added) add("other", c.account, `Set a checkpoint at ${historyDate(c.date)}`);
+  for (const c of cp.removed) if (!goneAccounts.has(c.account)) add("other", c.account, `Removed the checkpoint at ${historyDate(c.date)}`);
   if (!cp.added.length && !cp.removed.length)
-    for (const c of cp.changed) if (c.created !== before.checkpoints.get(c.id).created) add("other", c.account, `Accepted the checkpoint at ${shortDate(c.date)}`);
+    for (const c of cp.changed) if (c.created !== before.checkpoints.get(c.id).created) add("other", c.account, `Accepted the checkpoint at ${historyDate(c.date)}`);
   return rows;
 }
 
@@ -215,7 +215,7 @@ function canonRecord(value) {
   );
 }
 
-function shortDate(iso) {
+function historyDate(iso) {
   const [y, m, d] = String(iso).split("-").map(Number);
   if (!y || !m || !d) return String(iso);
   const date = new Date(y, m - 1, d);

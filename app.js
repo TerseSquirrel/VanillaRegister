@@ -4,9 +4,11 @@ const STORE = "entries";
 const SETTINGS = "settings";
 const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
+const HISTORY = "history"; // the change history, history.js
+const HISTORY_DAYS = 30; // how far back the change history keeps and shows
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.7.4";
+const APP_VERSION = "0.8.0";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -63,8 +65,8 @@ function request(req) {
   });
 }
 
-function openDb() {
-  const req = indexedDB.open(DB_NAME, 4);
+async function openDb() {
+  const req = indexedDB.open(DB_NAME, 5);
   req.onupgradeneeded = (ev) => {
     const d = req.result;
     const tx = req.transaction;
@@ -73,6 +75,7 @@ function openDb() {
     const addingAccounts = !d.objectStoreNames.contains(ACCOUNTS) && ev.oldVersion > 0;
     if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: "id" });
     if (!d.objectStoreNames.contains(SETTINGS)) d.createObjectStore(SETTINGS); // v2: page title
+    if (!d.objectStoreNames.contains(HISTORY)) d.createObjectStore(HISTORY, { keyPath: "id" }); // v5: change history
     if (!d.objectStoreNames.contains(CHECKPOINTS)) {
       // v3: one record per checkpoint, so a save writes only the checkpoint that changed.
       const cps = d.createObjectStore(CHECKPOINTS, { keyPath: "id" });
@@ -108,7 +111,15 @@ function openDb() {
       }
     }
   };
-  return request(req);
+  // A tab still open on an older version holds the database until it lets go; ask for it to be closed.
+  req.onblocked = () => alert("Vanilla Register was updated. Close its other tabs or windows to finish.");
+  const opened = await request(req);
+  // A newer version opening elsewhere: let go, and reload to run it here too.
+  opened.onversionchange = () => {
+    opened.close();
+    location.reload();
+  };
+  return opened;
 }
 
 // Every saved change tells the register's other tabs and windows in this browser, which reload to show it.
@@ -122,6 +133,7 @@ function finished(tx, quiet = false) {
   return new Promise((resolve, reject) => {
     tx.oncomplete = () => {
       if (!quiet) {
+        if (typeof historyChanged === "function") historyChanged();
         channel?.postMessage("changed");
         localChanged();
       }
@@ -129,6 +141,13 @@ function finished(tx, quiet = false) {
     };
     tx.onerror = tx.onabort = () => reject(tx.error);
   });
+}
+
+// What the change history says about the next saved change: a text in place of the details (an import), or
+// false for none (tidying old records). It applies to the next change saved, then clears.
+let historyLabel;
+function logNextChange(label) {
+  historyLabel = label;
 }
 
 function write(fn, storeName = STORE, quiet = false) {
@@ -227,12 +246,18 @@ async function openAccount(id, { keepPlace = false } = {}) {
       return fixed.status === normalStatus(fixed.status) ? fixed : { ...fixed, status: normalStatus(fixed.status) };
     });
     const fixed = entries.filter((e, i) => e !== loaded[i]);
-    if (fixed.length) await write((store) => fixed.forEach((e) => store.put(e)));
+    if (fixed.length) {
+      logNextChange(false); // tidying old records, not a change anyone made
+      await write((store) => fixed.forEach((e) => store.put(e)));
+    }
     for (const e of entries) lastSeq = Math.max(lastSeq, e.seq || 0);
     sortEntries();
     checkpoints = cps.map(snapshotWithPayees);
     const renamed = checkpoints.filter((cp, i) => cp !== cps[i]);
-    if (renamed.length) await write((store) => renamed.forEach((cp) => store.put(cp)), CHECKPOINTS);
+    if (renamed.length) {
+      logNextChange(false);
+      await write((store) => renamed.forEach((cp) => store.put(cp)), CHECKPOINTS);
+    }
     sortCheckpoints();
     await trimToSpans();
   }
@@ -258,6 +283,7 @@ async function start() {
   sortAccounts();
   await migrateLegacy();
   await openAccount(sessionStorage.getItem(TAB_ACCOUNT_KEY) || current);
+  if (typeof startHistory === "function") await startHistory();
   if (typeof startSync === "function") await startSync(); // sync.js may still be loading; it starts itself then
 }
 
@@ -594,6 +620,8 @@ async function importRegister(file) {
   if (how !== "replace" && how !== "add") return;
   const data = how === "add" ? withNewIds(backup) : backup;
   // Everything lands in one transaction, or none of it does.
+  const n = (x, word) => `${x.length} ${word}${x.length === 1 ? "" : "s"}`;
+  logNextChange(`Imported ${n(data.accounts, "account")}, ${n(data.entries, "transaction")} from ${file.name}${how === "replace" ? ", replacing everything" : ""}`);
   const tx = db.transaction([STORE, CHECKPOINTS, ACCOUNTS, SETTINGS], "readwrite");
   if (how === "replace") for (const name of [STORE, CHECKPOINTS, ACCOUNTS]) tx.objectStore(name).clear();
   data.accounts.forEach((a) => tx.objectStore(ACCOUNTS).put(a));
@@ -1187,6 +1215,7 @@ async function trimToSpans() {
     const { balance, ...rest } = cp;
     return { ...rest, span: true, snapshot };
   });
+  logNextChange(false);
   await write((store) => trimmed.forEach((cp) => store.put(cp)), CHECKPOINTS);
   checkpoints = trimmed;
 }

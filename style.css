@@ -1603,25 +1603,25 @@ tbody tr.cp-changed td:first-child {
   color: var(--link);
 }
 
-#about .about-close {
+:is(#about, #history) .about-close {
   padding: 1rem 1.5rem 1.25rem;
   text-align: center;
   background: none;
 }
 
-#about .about-close button {
+:is(#about, #history) .about-close button {
   min-width: 8rem;
   padding: 0.4rem 1rem;
   border-radius: 999px;
 }
 
 /* The back-arrow bar is the phone's way out; desktop has the Close button. */
-#about .sheet-bar {
+:is(#about, #history) .sheet-bar {
   display: none;
 }
 
 @media (max-width: 700px) {
-  #about[open] {
+  :is(#about, #history)[open] {
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -1635,14 +1635,14 @@ tbody tr.cp-changed td:first-child {
     box-shadow: none;
   }
 
-  #about .sheet-bar {
+  :is(#about, #history) .sheet-bar {
     display: flex;
     padding: env(safe-area-inset-top) 0.25rem 0;
     text-align: left;
     background: var(--surface);
   }
 
-  #about .sheet-bar button {
+  :is(#about, #history) .sheet-bar button {
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -1650,11 +1650,11 @@ tbody tr.cp-changed td:first-child {
     color: inherit;
   }
 
-  #about .sheet-bar button:active {
+  :is(#about, #history) .sheet-bar button:active {
     background: var(--row-alt);
   }
 
-  #about .sheet-bar h2 {
+  :is(#about, #history) .sheet-bar h2 {
     padding: 0;
     text-align: left;
     color: var(--ink);
@@ -1678,7 +1678,7 @@ tbody tr.cp-changed td:first-child {
     padding: 0.85rem 1rem;
   }
 
-  #about .about-close {
+  :is(#about, #history) .about-close {
     display: none;
   }
 }
@@ -1689,7 +1689,201 @@ tbody tr.cp-changed td:first-child {
 }
 
 @media (max-width: 700px) {
-  #about .sheet-bar h2 {
+  :is(#about, #history) .sheet-bar h2 {
     margin: 0 0.25rem;
   }
+}
+
+/* ── Change history ─────────────────────────────────────────────────────────── */
+
+/* A running log of the last HISTORY_DAYS days, newest first, grouped by day. The chips count each kind of change
+   and show only that kind; the account list narrows it to one account. On a phone it is a full page like About. */
+#history[open] {
+  display: flex;
+  flex-direction: column;
+  width: min(38rem, calc(100vw - 2rem));
+  max-height: min(44rem, calc(100vh - 3rem));
+  border-radius: 14px;
+  border-color: var(--line);
+}
+
+#history .history-head {
+  padding: 1.25rem 1.25rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+#history .history-head h2 {
+  padding: 0;
+  text-align: left;
+  font-size: 1.3rem;
+  color: var(--ink);
+  background: none;
+  box-shadow: none;
+  outline: none;
+}
+
+#history .history-span {
+  margin: 0.15rem 0 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+#history .history-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.85rem;
+}
+
+#history .chip {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+#history .chip[aria-pressed="true"] {
+  border-color: var(--link);
+  background: var(--link);
+  color: var(--surface);
+}
+
+#history #history-account {
+  margin-top: 0.75rem;
+  max-width: 100%;
+}
+
+#history .history-list {
+  outline: none; /* focused on opening, so Back and Close stay plain until someone tabs to them */
+  flex: 1;
+  min-height: 6rem;
+  overflow-y: auto;
+  padding: 0 1.25rem 1rem;
+}
+
+#history .history-day {
+  position: sticky;
+  top: 0;
+  margin: 0;
+  padding: 0.85rem 0 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--surface);
+}
+
+#history .history-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+#history .history-row {
+  display: grid;
+  grid-template-columns: 4.5rem 0.75rem minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: start;
+  padding: 0.55rem 0.4rem;
+  border-radius: 8px;
+}
+
+#history .history-row + .history-row {
+  border-top: 1px solid var(--line);
+}
+
+#history .history-row.opens {
+  cursor: pointer;
+}
+
+#history .history-row.opens:hover,
+#history .history-row.opens:focus-visible {
+  background: var(--selected);
+}
+
+#history .history-time {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  padding-top: 0.1rem;
+}
+
+/* One coloured dot per kind of change. */
+#history .history-mark {
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-top: 0.4rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+#history [data-type="added"] .history-mark { background: var(--pos); }
+#history [data-type="deleted"] .history-mark { background: var(--neg); }
+#history [data-type="edited"] .history-mark { background: var(--amber); }
+#history [data-type="status"] .history-mark { background: var(--link); }
+
+#history .history-text {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+#history .history-where {
+  margin: 0.1rem 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+#history .history-lines {
+  margin: 0.3rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+#history .history-empty {
+  margin: 2rem 0;
+  text-align: center;
+  color: var(--muted);
+}
+
+@media (max-width: 700px) {
+  #history[open] {
+    width: 100%;
+    max-height: 100%;
+    border-radius: 0;
+  }
+
+  #history .history-head h2 {
+    display: none; /* the back-arrow bar names the page */
+  }
+
+  #history .history-head {
+    padding: 0.5rem 1rem 0.75rem;
+  }
+
+  #history .history-list {
+    padding: 0 1rem calc(1rem + env(safe-area-inset-bottom));
+  }
+
+  #history .history-row {
+    grid-template-columns: 3.9rem 0.75rem minmax(0, 1fr);
+    padding: 0.7rem 0.25rem;
+  }
+
+  #history .chip {
+    padding: 0.4rem 0.85rem;
+  }
+}
+
+/* The dialog's own paragraph padding is for message boxes; the history page sets its own spacing. */
+#history p {
+  padding: 0;
+  max-width: none;
 }

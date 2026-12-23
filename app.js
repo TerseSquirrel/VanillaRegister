@@ -1652,6 +1652,28 @@ function newEntryPending() {
   return ["in-payee", "in-category", "in-debit", "in-credit", "in-notes"].some((id) => $(id).value.trim());
 }
 
+// The row being edited in place differs from the saved entry.
+function inlineEditDirty() {
+  const tr = $("entries").querySelector("tr.editing");
+  const saved = tr && entries.find((e) => e.id === tr.dataset.id);
+  if (!saved) return false;
+  const [date, payee, category, debit, credit, , status, notes] = [...tr.cells].map((td) =>
+    td.querySelector("input, select")
+  );
+  const now = readRow({ date, payee, category, debit, credit, status, notes });
+  const was = { ...saved, category: saved.category ?? "", notes: saved.notes ?? "" };
+  return Object.keys(now).some((k) => now[k] !== was[k]);
+}
+
+// Leaving the page (reload, close, navigate away) with typing that is not saved: the browser asks first.
+window.addEventListener("beforeunload", (ev) => {
+  const sheet = $("sheet");
+  const unsaved = sheet.open ? sheetDirty() : !isMobile() && (newEntryPending() || inlineEditDirty());
+  if (!unsaved) return;
+  ev.preventDefault();
+  ev.returnValue = "";
+});
+
 // Before a duplicate takes the place of an unsaved new-entry row: "save" it first, "discard" it, or "" to
 // cancel and keep it.
 function askPendingEntry() {

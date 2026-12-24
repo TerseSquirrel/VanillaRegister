@@ -37,7 +37,7 @@ Tabs and windows of the same browser stay in step: a change in one shows in the 
 
 **Google Drive Sync** (gear menu) keeps every device in step through a hidden folder in your own Google Drive: changes go up a few seconds after you make them and come down when you return to the page, or within 30 seconds while it is open. A change made on two devices at once keeps both, record by record. Google needs a tap each time the register opens and about once an hour, so a popup asks to start syncing ("Not now" waits until the next open); a reload in the same tab keeps syncing without a tap, and leaving the page only warns when a change is waiting on that tap. With no internet, a popup says you are working offline once, changes wait here, and syncing picks up when the connection returns. Setting up the Google side: [docs/google-drive-setup.md](docs/google-drive-setup.md).
 
-To back up, or move to another browser, use the gear (⚙): **Export** saves every account, with its transactions and checkpoints, as one JSON file named with the date and time. **Import** reads such a file and asks whether to replace everything or add its accounts beside the ones already here.
+To back up, or move to another browser, use the gear (⚙): **Export** saves every account, with its transactions, checkpoints and transaction history, as one JSON file named with the date and time. **Import** reads such a file and asks whether to replace everything or add its accounts beside the ones already here.
 
 ## Run it locally
 

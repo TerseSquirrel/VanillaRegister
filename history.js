@@ -1,4 +1,4 @@
-// Vanilla Register: the change history, under the settings menu.
+// Vanilla Register: the transaction history, under the settings menu.
 //
 // After every change saved in this browser, the register as it now stands is compared with how it stood after the
 // last one, and what changed is written down: one record per thing someone did (an entry added or edited, three

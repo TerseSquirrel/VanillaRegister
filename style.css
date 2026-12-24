@@ -1708,7 +1708,7 @@ tbody tr.cp-changed td:first-child {
   }
 }
 
-/* ── Change history ─────────────────────────────────────────────────────────── */
+/* ── Transaction history ─────────────────────────────────────────────────────────── */
 
 /* A running log of the last HISTORY_DAYS days, newest first, grouped by day. The chips count each kind of change
    and show only that kind; the account list narrows it to one account. On a phone it is a full page like About. */

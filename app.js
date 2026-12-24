@@ -4,8 +4,8 @@ const STORE = "entries";
 const SETTINGS = "settings";
 const CHECKPOINTS = "checkpoints";
 const ACCOUNTS = "accounts";
-const HISTORY = "history"; // the change history, history.js
-const HISTORY_DAYS = 30; // how far back the change history keeps and shows
+const HISTORY = "history"; // the transaction history, history.js
+const HISTORY_DAYS = 30; // how far back the transaction history keeps and shows
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
 const APP_VERSION = "0.8.0";
@@ -75,7 +75,7 @@ async function openDb() {
     const addingAccounts = !d.objectStoreNames.contains(ACCOUNTS) && ev.oldVersion > 0;
     if (!d.objectStoreNames.contains(STORE)) d.createObjectStore(STORE, { keyPath: "id" });
     if (!d.objectStoreNames.contains(SETTINGS)) d.createObjectStore(SETTINGS); // v2: page title
-    if (!d.objectStoreNames.contains(HISTORY)) d.createObjectStore(HISTORY, { keyPath: "id" }); // v5: change history
+    if (!d.objectStoreNames.contains(HISTORY)) d.createObjectStore(HISTORY, { keyPath: "id" }); // v5: transaction history
     if (!d.objectStoreNames.contains(CHECKPOINTS)) {
       // v3: one record per checkpoint, so a save writes only the checkpoint that changed.
       const cps = d.createObjectStore(CHECKPOINTS, { keyPath: "id" });
@@ -143,7 +143,7 @@ function finished(tx, quiet = false) {
   });
 }
 
-// What the change history says about the next saved change: a text in place of the details (an import), or
+// What the transaction history says about the next saved change: a text in place of the details (an import), or
 // false for none (tidying old records). It applies to the next change saved, then clears.
 let historyLabel;
 function logNextChange(label) {
@@ -478,14 +478,15 @@ function twinNote(list) {
 
 // ── Import and export ───────────────────────────────────────────────────────
 
-// A backup is one JSON file holding every account with its entries and checkpoints.
+// A backup is one JSON file holding every account with its entries and checkpoints, and the transaction history.
 // Format 3: accounts. Format 2 ("payee") and 1 ("description") held one register and its title; they import as one account.
 const BACKUP_FORMAT = 3;
 
 async function exportRegister() {
-  const [all, cps] = await Promise.all([
+  const [all, cps, hist] = await Promise.all([
     request(db.transaction(STORE).objectStore(STORE).getAll()),
     request(db.transaction(CHECKPOINTS).objectStore(CHECKPOINTS).getAll()),
+    request(db.transaction(HISTORY).objectStore(HISTORY).getAll()),
   ]);
   const backup = {
     app: APP_NAME,
@@ -495,6 +496,7 @@ async function exportRegister() {
     accounts,
     entries: all,
     checkpoints: cps,
+    history: hist.sort((x, y) => x.at - y.at),
   };
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: "application/json" }));
@@ -568,7 +570,22 @@ function readBackup(data) {
       bad(`Checkpoint ${i + 1} is not complete.`);
     return { ...snapshotWithPayees(cp), account: accountOf(cp, `Checkpoint ${i + 1}`) };
   });
-  return { accounts: list, entries: entryList, checkpoints: checkpointList, exported: data.exported };
+  const hist = data.history ?? [];
+  if (!Array.isArray(hist)) bad("The backup's transaction history is not a list.");
+  const historyList = hist.map((rec, i) => {
+    if (!rec || typeof rec.id !== "string" || !rec.id || !Number.isFinite(rec.at) || typeof rec.text !== "string") bad(`History record ${i + 1} is not complete.`);
+    return {
+      id: rec.id,
+      at: rec.at,
+      type: HISTORY_TYPES.some(([t]) => t === rec.type) ? rec.type : "other",
+      account: typeof rec.account === "string" ? rec.account : null,
+      accountName: String(rec.accountName ?? ""),
+      text: rec.text,
+      lines: Array.isArray(rec.lines) ? rec.lines.map(String) : [],
+      ...(typeof rec.entry === "string" ? { entry: rec.entry } : {}),
+    };
+  });
+  return { accounts: list, entries: entryList, checkpoints: checkpointList, history: historyList, exported: data.exported };
 }
 
 // The same backup can be added twice: added accounts, entries and checkpoints get new ids.
@@ -589,6 +606,15 @@ function withNewIds(backup) {
       account: accountId.get(cp.account),
       snapshot: Object.fromEntries(Object.entries(cp.snapshot).map(([id, rec]) => [entryId.get(id) ?? id, rec])),
     })),
+    history: backup.history.map((rec) => {
+      const { entry, ...rest } = rec;
+      return {
+        ...rest,
+        id: newId(),
+        account: rec.account ? accountId.get(rec.account) ?? rec.account : null,
+        ...(entry && entryId.has(entry) ? { entry: entryId.get(entry) } : {}),
+      };
+    }),
   };
 }
 
@@ -622,8 +648,9 @@ async function importRegister(file) {
   // Everything lands in one transaction, or none of it does.
   const n = (x, word) => `${x.length} ${word}${x.length === 1 ? "" : "s"}`;
   logNextChange(`Imported ${n(data.accounts, "account")}, ${n(data.entries, "transaction")} from ${file.name}${how === "replace" ? ", replacing everything" : ""}`);
-  const tx = db.transaction([STORE, CHECKPOINTS, ACCOUNTS, SETTINGS], "readwrite");
-  if (how === "replace") for (const name of [STORE, CHECKPOINTS, ACCOUNTS]) tx.objectStore(name).clear();
+  const tx = db.transaction([STORE, CHECKPOINTS, ACCOUNTS, HISTORY, SETTINGS], "readwrite");
+  if (how === "replace") for (const name of [STORE, CHECKPOINTS, ACCOUNTS, HISTORY]) tx.objectStore(name).clear();
+  data.history.forEach((rec) => tx.objectStore(HISTORY).put(rec));
   data.accounts.forEach((a) => tx.objectStore(ACCOUNTS).put(a));
   data.entries.forEach((e) => tx.objectStore(STORE).put(e));
   data.checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).put(cp));

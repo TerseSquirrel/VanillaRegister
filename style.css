@@ -1525,6 +1525,20 @@ tbody tr.cp-changed td:first-child {
   font-size: 0.82rem;
 }
 
+/* A newer release is ready and something unsaved is holding the reload (checkForUpdate). */
+#status-update {
+  float: right;
+  margin-left: 1rem;
+  font: inherit;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* ── Google Drive sync ────────────────────────────────────────────────────── */
 
 #status-sync {

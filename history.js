@@ -406,7 +406,7 @@ async function showHistoryEntry(id, accountId) {
   if (account?.id !== accountId) await openAccount(accountId);
   selectOnly(id);
   render();
-  $("entries").querySelector("tr.selected")?.scrollIntoView({ block: "center" });
+  revealEntry(selectedId, "center");
 }
 
 $("menu-history").addEventListener("click", () => {

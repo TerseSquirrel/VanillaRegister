@@ -803,6 +803,47 @@ tbody tr.cp-changed td:first-child {
 }
 
 /* Between today and the future entries (app.js todayRow). */
+/* Another account loading (showLoading): a small spinner that fades in, so a quick switch never shows it. */
+#register tbody tr.loading,
+#register tbody tr.loading:hover {
+  background: none;
+}
+
+#register tbody tr.loading td {
+  padding: 2rem 0;
+  border: 0;
+  text-align: center;
+}
+
+.spinner {
+  display: inline-block;
+  width: 1.4rem;
+  height: 1.4rem;
+  border: 2px solid var(--line);
+  border-top-color: var(--muted);
+  border-radius: 50%;
+  opacity: 0;
+  animation: spin 0.8s linear infinite, appear 0.15s ease-out 0.12s forwards;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes appear {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: appear 0.15s ease-out 0.12s forwards;
+  }
+}
+
 /* Stands in for the rows above and below the ones on the page (paintRows). */
 #register tbody tr.spacer,
 #register tbody tr.spacer:hover {
@@ -915,7 +956,7 @@ tbody tr.cp-changed td:first-child {
     display: none;
   }
 
-  #register tbody tr:not(.checkpoint):not(.month):not(.today-line):not(.spacer) {
+  #register tbody tr:not(.checkpoint):not(.month):not(.today-line):not(.spacer):not(.loading) {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -971,7 +1012,7 @@ tbody tr.cp-changed td:first-child {
   }
 
   /* Top line: payee, then the two number columns; a break; then date, category and status. */
-  #register tbody tr:not(.checkpoint):not(.month):not(.today-line):not(.spacer)::after {
+  #register tbody tr:not(.checkpoint):not(.month):not(.today-line):not(.spacer):not(.loading)::after {
     content: "";
     order: 4;
     flex-basis: 100%;
@@ -1049,7 +1090,7 @@ tbody tr.cp-changed td:first-child {
   }
 
   /* Swiping a card sideways flips its status (app.js wireTouch); up and down still scroll. */
-  #register tbody tr:not(.month):not(.checkpoint):not(.spacer) {
+  #register tbody tr:not(.month):not(.checkpoint):not(.spacer):not(.loading) {
     touch-action: pan-y;
   }
 
@@ -1130,7 +1171,9 @@ tbody tr.cp-changed td:first-child {
   #register tbody tr.checkpoint td,
   #register tbody tr.month,
   #register tbody tr.today-line,
-  #register tbody tr.today-line td {
+  #register tbody tr.today-line td,
+  #register tbody tr.loading,
+  #register tbody tr.loading td {
     display: block;
   }
 

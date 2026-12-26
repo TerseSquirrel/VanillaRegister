@@ -36,6 +36,76 @@ async function historySnapshot() {
   return { accounts: byId(list), entries: byId(all), checkpoints: byId(cps) };
 }
 
+// The records each saved change touched, so a comparison reads and compares only those, not the whole register
+// (a full read and compare of 10,000 entries took most of a second after every edit). Every write to the stores
+// goes through put, delete or clear; clear (a replacing import or sync) means compare everything.
+const HISTORY_KINDS = { [ACCOUNTS]: "accounts", [STORE]: "entries", [CHECKPOINTS]: "checkpoints" };
+const txTouches = new WeakMap(); // IDBTransaction -> touches
+let pendingTouches = noTouches(); // touches of transactions that finished since the last comparison
+
+function noTouches() {
+  return { all: false, accounts: new Set(), entries: new Set(), checkpoints: new Set() };
+}
+
+function touched(store, id) {
+  const kind = HISTORY_KINDS[store.name];
+  if (!kind) return;
+  let t = txTouches.get(store.transaction);
+  if (!t) {
+    t = noTouches();
+    txTouches.set(store.transaction, t);
+    // Registered before app.js sets oncomplete, so the touches are pending when historyChanged runs.
+    store.transaction.addEventListener("complete", () => {
+      pendingTouches.all ||= t.all;
+      for (const k of ["accounts", "entries", "checkpoints"]) t[k].forEach((x) => pendingTouches[k].add(x));
+    });
+  }
+  if (id === undefined) t.all = true;
+  else t[kind].add(id);
+}
+
+{
+  const proto = IDBObjectStore.prototype;
+  const { put, delete: del, clear } = proto;
+  proto.put = function (value, key) {
+    touched(this, key ?? value?.id);
+    return put.apply(this, arguments);
+  };
+  proto.delete = function (key) {
+    touched(this, typeof key === "string" ? key : undefined);
+    return del.apply(this, arguments);
+  };
+  proto.clear = function () {
+    touched(this);
+    return clear.apply(this, arguments);
+  };
+}
+
+function takeTouches() {
+  const t = pendingTouches;
+  pendingTouches = noTouches();
+  return t;
+}
+
+// The register as it now stands: the last one compared with the touched records read again, or all of it read
+// when there is nothing to start from or everything may have changed.
+async function historySnapshotAfter(base, touches) {
+  if (!base || touches.all) return historySnapshot();
+  const now = { accounts: new Map(base.accounts), entries: new Map(base.entries), checkpoints: new Map(base.checkpoints) };
+  const tx = db.transaction([ACCOUNTS, STORE, CHECKPOINTS]);
+  const reads = [];
+  for (const [name, kind] of Object.entries(HISTORY_KINDS))
+    for (const id of touches[kind])
+      reads.push(
+        request(tx.objectStore(name).get(id)).then((r) => {
+          if (r) now[kind].set(id, r);
+          else now[kind].delete(id);
+        })
+      );
+  await Promise.all(reads);
+  return now;
+}
+
 function queueHistory(step) {
   historyQueue = historyQueue.then(step).catch((err) => console.error(err));
   return historyQueue;
@@ -46,9 +116,10 @@ function historyChanged() {
   const label = historyLabel;
   historyLabel = undefined;
   const remote = typeof applyingRemote !== "undefined" && applyingRemote; // sync.js writing what came from Drive
+  const touches = takeTouches();
   queueHistory(async () => {
-    const now = await historySnapshot();
-    const rows = historyBase && !remote && label !== false ? describeChanges(historyBase, now, label) : [];
+    const now = await historySnapshotAfter(historyBase, touches);
+    const rows = historyBase && !remote && label !== false ? describeChanges(historyBase, now, label, touches) : [];
     historyBase = now;
     if (rows.length) await write((store) => rows.forEach((r) => store.put(r)), HISTORY);
     if ($("history").open) await renderHistory();
@@ -58,6 +129,7 @@ function historyChanged() {
 // Another tab saved something, and wrote down its own history: take the register as it now stands.
 channel?.addEventListener("message", () =>
   queueHistory(async () => {
+    takeTouches(); // whatever was pending is in the full read
     historyBase = await historySnapshot();
     if ($("history").open) await renderHistory();
   })
@@ -68,6 +140,7 @@ async function startHistory() {
   const old = (await request(db.transaction(HISTORY).objectStore(HISTORY).getAll())).filter((r) => r.at < cutoff);
   if (old.length) await write((store) => old.forEach((r) => store.delete(r.id)), HISTORY, true);
   await queueHistory(async () => {
+    takeTouches();
     historyBase = await historySnapshot();
   });
 }
@@ -89,8 +162,9 @@ function entryLine(e) {
   return `${historyDate(e.date)} · ${payeeOf(e)} · ${amountText(e)}`;
 }
 
-// One record per thing done. label: a text that stands for the whole change (an import).
-function describeChanges(before, after, label) {
+// One record per thing done. label: a text that stands for the whole change (an import). touches: the ids that
+// may have changed, when known; only those are compared.
+function describeChanges(before, after, label, touches = null) {
   const at = Date.now();
   const rows = [];
   const accountOf = (id) => after.accounts.get(id) ?? before.accounts.get(id) ?? null;
@@ -100,10 +174,13 @@ function describeChanges(before, after, label) {
   };
   const diff = (k) => {
     const [b, a] = [before[k], after[k]];
+    // Only the touched ids can differ. Sorted as a full read returns them (by id), so the records come out the same.
+    const only = touches && !touches.all ? [...touches[k]].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)) : null;
+    const values = (m) => (only ? only.map((id) => m.get(id)).filter(Boolean) : [...m.values()]);
     return {
-      added: [...a.values()].filter((r) => !b.has(r.id)),
-      removed: [...b.values()].filter((r) => !a.has(r.id)),
-      changed: [...a.values()].filter((r) => b.has(r.id) && canonRecord(r) !== canonRecord(b.get(r.id))),
+      added: values(a).filter((r) => !b.has(r.id)),
+      removed: values(b).filter((r) => !a.has(r.id)),
+      changed: values(a).filter((r) => b.has(r.id) && canonRecord(r) !== canonRecord(b.get(r.id))),
     };
   };
   const ac = diff("accounts");

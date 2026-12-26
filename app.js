@@ -8,7 +8,7 @@ const HISTORY = "history"; // the transaction history, history.js
 const HISTORY_DAYS = 30; // how far back the transaction history keeps and shows
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.11.0";
+const APP_VERSION = "0.11.1";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -296,7 +296,10 @@ function byAccount(storeName, id) {
 // keepPlace: a reload of the same account, which keeps the highlighted rows and scroll position.
 async function openAccount(id, { keepPlace = false } = {}) {
   const same = keepPlace && account && accounts.some((a) => a.id === account.id) && id === account.id;
+  const before = account;
   account = accounts.find((a) => a.id === id) ?? activeAccounts()[0] ?? accounts[0] ?? null;
+  // Switching accounts: the old rows go at once, with the new name and a loading mark, before the new ones load.
+  if (before && account && before.id !== account.id) await showLoading();
   editingId = null;
   if (!same) {
     selectedId = null;
@@ -1956,9 +1959,12 @@ function itemRow(it) {
 }
 
 let paintedMobile = null;
+let loadingShown = false; // showLoading's spinner is up
 
 // Put the rows near the view on the page. force: rowItems changed (a render), so redraw even if the window holds.
 function paintRows(force = false) {
+  if (loadingShown && !force) return;
+  loadingShown = false;
   const tbody = $("entries");
   const sc = scroller();
   if (paintedMobile !== rowContext.mobile) {
@@ -2069,6 +2075,29 @@ function revealItem(index, block = "nearest") {
 
 function revealEntry(id, block = "nearest") {
   revealItem(rowItems.findIndex((it) => it.key === id), block);
+}
+
+// The register while another account loads: its name, and a small spinner in place of the rows. The spinner
+// fades in after a moment, so a quick switch shows only the old rows going.
+function showLoading() {
+  showTitle();
+  // The old account's figures go with its rows.
+  // A no-break space holds each line's height, so the header and status bar do not jump.
+  for (const el of [$("current-balance"), $("future-balance"), $("status-text")]) el.textContent = "\u00a0";
+  $("status-text").classList.remove("has-due");
+  $("status-checkpoint").hidden = true;
+  const tr = document.createElement("tr");
+  tr.className = "loading";
+  const td = document.createElement("td");
+  td.colSpan = 8;
+  td.innerHTML = '<span class="spinner" role="status" aria-label="Loading"></span>';
+  tr.append(td);
+  rowItems = []; // the old account's rows are gone; render puts the new ones in
+  loadingShown = true; // and scrolling paints nothing until it does
+  $("entries").replaceChildren(tr);
+  painted = null;
+  // Let the browser draw this before the work of loading starts.
+  return new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve)));
 }
 
 function todayRow() {

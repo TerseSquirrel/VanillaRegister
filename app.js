@@ -271,8 +271,13 @@ async function openAccount(id, { keepPlace = false } = {}) {
   await write((store) => store.put(account?.id ?? null, "currentAccount"), SETTINGS, true);
   showTitle();
   render();
-  // Open with the highlighted entry as near the middle of the register as it can go.
-  if (!same) $("entries").querySelector("tr.selected")?.scrollIntoView({ block: "center" });
+  // Open with the highlighted entry as near the middle of the register as it can go, or, with none, at today: the
+  // Today bar in the middle, or the end of the register when nothing is dated after today.
+  if (!same) {
+    const mark = $("entries").querySelector("tr.selected") ?? $("entries").querySelector("tr.today-line");
+    if (mark) mark.scrollIntoView({ block: "center" });
+    else document.querySelector(".scroll").scrollTop = document.querySelector(".scroll").scrollHeight;
+  }
 }
 
 const TAB_ACCOUNT_KEY = "vanilla-register.account";

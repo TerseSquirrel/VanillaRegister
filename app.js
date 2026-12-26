@@ -274,9 +274,14 @@ async function openAccount(id, { keepPlace = false } = {}) {
   // Open with the highlighted entry as near the middle of the register as it can go, or, with none, at today: the
   // Today bar in the middle, or the end of the register when nothing is dated after today.
   if (!same) {
-    const mark = $("entries").querySelector("tr.selected") ?? $("entries").querySelector("tr.today-line");
-    if (mark) mark.scrollIntoView({ block: "center" });
-    else document.querySelector(".scroll").scrollTop = document.querySelector(".scroll").scrollHeight;
+    const shown = selectedIds.has(selectedId) && (!isMobile() || selecting);
+    const mark = shown ? rowItems.findIndex((it) => it.key === selectedId) : rowItems.findIndex((it) => it.kind === "today");
+    if (mark !== -1) revealItem(mark, "center");
+    else {
+      scroller().scrollTop = scroller().scrollHeight;
+      paintRows();
+      scroller().scrollTop = scroller().scrollHeight;
+    }
   }
 }
 
@@ -985,8 +990,7 @@ function setAmount(el, cents) {
 
 function render() {
   document.body.classList.toggle("no-account", !account); // with no account, only the empty-state panel shows
-  const tbody = $("entries");
-  tbody.replaceChildren();
+  const items = []; // what the register shows, in order; paintRows puts the ones near the view on the page
   const today = todayString();
   let balance = 0;
   let current = 0;
@@ -999,7 +1003,7 @@ function render() {
     const at = r.lastIndex;
     dividersAfter.set(at, [...(dividersAfter.get(at) ?? []), r]);
   }
-  for (const r of dividersAfter.get(-1) ?? []) tbody.append(checkpointRow(r));
+  for (const r of dividersAfter.get(-1) ?? []) items.push({ kind: "cp", key: "cp:" + r.cp.id, r });
 
   const mobile = isMobile();
   let month = "";
@@ -1008,99 +1012,21 @@ function render() {
     // A Today bar sits between the last entry dated today or earlier and the first future one.
     if (!todayShown && e.date > today) {
       todayShown = true;
-      tbody.append(todayRow());
+      items.push({ kind: "today", key: "today" });
     }
     // On a phone the cards are grouped under month headings, so each card shows a short date.
     if (mobile && e.date.slice(0, 7) !== month) {
       month = e.date.slice(0, 7);
-      tbody.append(monthRow(e.date));
+      items.push({ kind: "month", key: "month:" + month, date: e.date });
     }
     balance += e.credit - e.debit;
     if (e.date <= today) current = balance;
-
-    const tr = document.createElement("tr");
-    tr.dataset.id = e.id;
-    if (index % 2) tr.classList.add("alt"); // stripes by entry, so a checkpoint divider does not shift them
-    if (changedIds.has(e.id)) tr.classList.add("cp-changed");
-    if (e.date > today) tr.classList.add("future");
-    else if (e.status === "F") tr.classList.add("due"); // dated today or earlier, not yet reconciled
-
-    if (e.id === editingId) {
-      tr.classList.add("editing");
-      const actions = document.createElement("td");
-      actions.className = "actions";
-      actions.append(
-        button("save", "Save", () => saveEdit(tr).catch(fail)),
-        button("cancel", "Cancel", cancelEdit),
-        button("delete", "Delete", () => deleteEntry(e).catch(fail))
-      );
-      const debitCell = inputCell("number", centsToInput(e.debit), { min: "0", step: "0.01", placeholder: "0.00" });
-      const creditCell = inputCell("number", centsToInput(e.credit), { min: "0", step: "0.01", placeholder: "0.00" });
-      pairAmounts(debitCell.firstChild, creditCell.firstChild);
-      const payeeCell = inputCell("text", e.payee);
-      const notesCell = inputCell("text", e.notes);
-      notesCell.className = "notes";
-      const categoryCell = inputCell("text", e.category ?? "", { placeholder: "Category" });
-      categoryCell.className = "category";
-      categoryCell.firstChild.setAttribute("list", "category-list");
-      categoryCell.firstChild.autocomplete = "off";
-      payeeCell.firstChild.setAttribute("list", "payee-list");
-      notesCell.firstChild.setAttribute("list", "notes-list");
-      payeeCell.firstChild.autocomplete = "off";
-      wireTransferPayee(categoryCell.firstChild, payeeCell.firstChild, notesCell.firstChild);
-      notesCell.firstChild.autocomplete = "off";
-      wireAutofill(payeeCell.firstChild, debitCell.firstChild, creditCell.firstChild, notesCell.firstChild, categoryCell.firstChild, e.id);
-      tr.append(
-        inputCell("date", e.date),
-        payeeCell,
-        categoryCell,
-        debitCell,
-        creditCell,
-        actions,
-        statusCell(e.status),
-        notesCell
-      );
-      tr.addEventListener("keydown", (ev) => {
-        // Enter on a button presses that button (Save, Cancel, Delete), so the row leaves it alone.
-        if (ev.key === "Enter" && !ev.target.closest("button")) saveEdit(tr).catch(fail);
-        if (ev.key === "Escape") cancelEdit();
-      });
-    } else {
-      tr.title = "Double-click to edit";
-      tr.append(
-        cell(mobile ? shortDate(e.date) : e.date, "date"),
-        cell(e.payee, "payee" + (e.transfer ? " transfer" : "")),
-        cell(e.category ?? "", "category"),
-        cell(e.debit ? formatCents(e.debit) : "", "num debit"),
-        cell(e.credit ? formatCents(e.credit) : "", "num credit"),
-        cell(formatCents(balance), "num balance " + signClass(balance)),
-        cell(e.status, "status"),
-        cell(e.notes, "notes")
-      );
-      wireTouch(tr, e);
-      tr.addEventListener("mousedown", (ev) => {
-        if (ev.button !== 0 || isMobile()) return;
-        selectRow(e.id, ev);
-        // Dragging from here highlights every row between this one and the row under the pointer.
-        drag = { anchor: e.id, base: ev.ctrlKey || ev.metaKey ? new Set(selectedIds) : null };
-      });
-      tr.addEventListener("mouseover", () => {
-        if (drag) dragTo(e.id);
-      });
-      tr.addEventListener("contextmenu", (ev) => {
-        ev.preventDefault();
-        if (isMobile()) return startSelecting(e.id); // a long press on a phone
-        // Right-click inside the highlight keeps it; anywhere else highlights just this row.
-        if (!selectedIds.has(e.id)) selectRow(e.id);
-        openRowMenu(selectedEntries(), ev.clientX, ev.clientY);
-      });
-      tr.addEventListener("dblclick", (ev) => {
-        if (!isMobile()) startEdit(e.id, ev.target.closest("td")?.cellIndex);
-      });
-    }
-    tbody.append(tr);
-    for (const r of dividersAfter.get(index) ?? []) tbody.append(checkpointRow(r));
+    items.push({ kind: "entry", key: e.id, e, index, balance });
+    for (const r of dividersAfter.get(index) ?? []) items.push({ kind: "cp", key: "cp:" + r.cp.id, r });
   });
+  rowItems = items;
+  rowContext = { today, changedIds, mobile };
+  paintRows(true);
 
   setAmount($("current-balance"), current);
   setAmount($("future-balance"), balance);
@@ -1128,7 +1054,7 @@ function render() {
   showSelectBar();
 
   queueMicrotask(reloadIfIdle); // a change from another tab that waited for an edit to end
-  const editing = tbody.querySelector("tr.editing");
+  const editing = $("entries").querySelector("tr.editing");
   if (editing) {
     const field = editing.cells[editFocusCol]?.querySelector("input, select") ?? editing.querySelector("input");
     field.focus();
@@ -1508,11 +1434,13 @@ function selectRange(toId) {
 }
 
 function showSelection(scroll) {
+  applySelection();
+  if (scroll && selectedId) revealEntry(selectedId);
+}
+
+function applySelection() {
   const show = !isMobile() || selecting; // a phone highlights rows only while picking several
-  for (const tr of $("entries").rows) {
-    tr.classList.toggle("selected", show && selectedIds.has(tr.dataset.id));
-    if (scroll && tr.dataset.id === selectedId) tr.scrollIntoView({ block: "nearest" });
-  }
+  for (const tr of $("entries").rows) if (tr.dataset.id) tr.classList.toggle("selected", show && selectedIds.has(tr.dataset.id));
 }
 
 // Click: just this row. Ctrl/Cmd-click: add or remove it. Shift-click: every row from the anchor to it.
@@ -1816,6 +1744,260 @@ function isMobile() {
 function shortDate(date) {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+// One entry's row: the row as shown, or its fields while it is being edited in place.
+function entryRow({ e, index, balance }) {
+  const { today, changedIds, mobile } = rowContext;
+  const tr = document.createElement("tr");
+  tr.dataset.id = e.id;
+  if (index % 2) tr.classList.add("alt"); // stripes by entry, so a checkpoint divider does not shift them
+  if (changedIds.has(e.id)) tr.classList.add("cp-changed");
+  if (e.date > today) tr.classList.add("future");
+  else if (e.status === "F") tr.classList.add("due"); // dated today or earlier, not yet reconciled
+
+  if (e.id === editingId) {
+    tr.classList.add("editing");
+    const actions = document.createElement("td");
+    actions.className = "actions";
+    actions.append(
+      button("save", "Save", () => saveEdit(tr).catch(fail)),
+      button("cancel", "Cancel", cancelEdit),
+      button("delete", "Delete", () => deleteEntry(e).catch(fail))
+    );
+    const debitCell = inputCell("number", centsToInput(e.debit), { min: "0", step: "0.01", placeholder: "0.00" });
+    const creditCell = inputCell("number", centsToInput(e.credit), { min: "0", step: "0.01", placeholder: "0.00" });
+    pairAmounts(debitCell.firstChild, creditCell.firstChild);
+    const payeeCell = inputCell("text", e.payee);
+    const notesCell = inputCell("text", e.notes);
+    notesCell.className = "notes";
+    const categoryCell = inputCell("text", e.category ?? "", { placeholder: "Category" });
+    categoryCell.className = "category";
+    categoryCell.firstChild.setAttribute("list", "category-list");
+    categoryCell.firstChild.autocomplete = "off";
+    payeeCell.firstChild.setAttribute("list", "payee-list");
+    notesCell.firstChild.setAttribute("list", "notes-list");
+    payeeCell.firstChild.autocomplete = "off";
+    wireTransferPayee(categoryCell.firstChild, payeeCell.firstChild, notesCell.firstChild);
+    notesCell.firstChild.autocomplete = "off";
+    wireAutofill(payeeCell.firstChild, debitCell.firstChild, creditCell.firstChild, notesCell.firstChild, categoryCell.firstChild, e.id);
+    tr.append(
+      inputCell("date", e.date),
+      payeeCell,
+      categoryCell,
+      debitCell,
+      creditCell,
+      actions,
+      statusCell(e.status),
+      notesCell
+    );
+    tr.addEventListener("keydown", (ev) => {
+      // Enter on a button presses that button (Save, Cancel, Delete), so the row leaves it alone.
+      if (ev.key === "Enter" && !ev.target.closest("button")) saveEdit(tr).catch(fail);
+      if (ev.key === "Escape") cancelEdit();
+    });
+  } else {
+    tr.title = "Double-click to edit";
+    tr.append(
+      cell(mobile ? shortDate(e.date) : e.date, "date"),
+      cell(e.payee, "payee" + (e.transfer ? " transfer" : "")),
+      cell(e.category ?? "", "category"),
+      cell(e.debit ? formatCents(e.debit) : "", "num debit"),
+      cell(e.credit ? formatCents(e.credit) : "", "num credit"),
+      cell(formatCents(balance), "num balance " + signClass(balance)),
+      cell(e.status, "status"),
+      cell(e.notes, "notes")
+    );
+    wireTouch(tr, e);
+    tr.addEventListener("mousedown", (ev) => {
+      if (ev.button !== 0 || isMobile()) return;
+      selectRow(e.id, ev);
+      // Dragging from here highlights every row between this one and the row under the pointer.
+      drag = { anchor: e.id, base: ev.ctrlKey || ev.metaKey ? new Set(selectedIds) : null };
+    });
+    tr.addEventListener("mouseover", () => {
+      if (drag) dragTo(e.id);
+    });
+    tr.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+      if (isMobile()) return startSelecting(e.id); // a long press on a phone
+      // Right-click inside the highlight keeps it; anywhere else highlights just this row.
+      if (!selectedIds.has(e.id)) selectRow(e.id);
+      openRowMenu(selectedEntries(), ev.clientX, ev.clientY);
+    });
+    tr.addEventListener("dblclick", (ev) => {
+      if (!isMobile()) startEdit(e.id, ev.target.closest("td")?.cellIndex);
+    });
+  }
+  return tr;
+}
+
+// ── Rows on the page ────────────────────────────────────────────────────────
+// A register of thousands of entries would put tens of thousands of elements on the page, and every change would
+// lay them all out again (most of a second with 4,000 entries). Only the rows near the view are on the page, about
+// a screen above and below; a spacer row above and below stands in for the rest, sized from row heights measured
+// as rows are shown. The row being edited stays on the page wherever the view goes.
+
+let rowItems = []; // every row the register shows, in order (render builds it)
+let rowContext = {};
+let painted = null; // { from, to }: the window of rowItems on the page
+const rowHeights = new Map(); // item key -> measured height, for this layout (desktop or phone)
+const kindHeights = new Map(); // kind -> average measured height, for rows not measured yet
+
+function scroller() {
+  return document.querySelector(".scroll");
+}
+
+function itemHeight(it) {
+  return rowHeights.get(it.key) ?? kindHeights.get(it.kind) ?? (it.kind === "entry" ? (rowContext.mobile ? 58 : 31) : 26);
+}
+
+// The top of each item within the register's body, and the body's full height at the end.
+function rowOffsets() {
+  const o = new Array(rowItems.length + 1);
+  o[0] = 0;
+  for (let i = 0; i < rowItems.length; i++) o[i + 1] = o[i] + itemHeight(rowItems[i]);
+  return o;
+}
+
+// Where the register's body starts inside the scrolling area.
+function bodyTop() {
+  const sc = scroller();
+  return $("entries").getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop;
+}
+
+function spacerRow(height) {
+  const tr = document.createElement("tr");
+  tr.className = "spacer";
+  tr.setAttribute("aria-hidden", "true");
+  const td = document.createElement("td");
+  td.colSpan = 8;
+  td.style.height = height + "px";
+  tr.append(td);
+  return tr;
+}
+
+function itemRow(it) {
+  if (it.kind === "entry") return entryRow(it);
+  if (it.kind === "cp") return checkpointRow(it.r);
+  if (it.kind === "today") return todayRow();
+  return monthRow(it.date);
+}
+
+let paintedMobile = null;
+
+// Put the rows near the view on the page. force: rowItems changed (a render), so redraw even if the window holds.
+function paintRows(force = false) {
+  const tbody = $("entries");
+  const sc = scroller();
+  if (paintedMobile !== rowContext.mobile) {
+    rowHeights.clear();
+    kindHeights.clear();
+    paintedMobile = rowContext.mobile;
+  }
+  let offsets = rowOffsets();
+  const top = sc.scrollTop - bodyTop();
+  const view = sc.clientHeight || innerHeight;
+  const firstAt = (y) => {
+    let lo = 0, hi = rowItems.length; // first item whose bottom is below y
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (offsets[mid + 1] <= y) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const seeFrom = firstAt(top);
+  const seeTo = Math.min(rowItems.length, firstAt(top + view) + 1);
+  if (!force && painted && painted.from <= seeFrom && seeTo <= painted.to) return;
+  const from = firstAt(top - view);
+  const to = Math.min(rowItems.length, firstAt(top + 2 * view) + 1);
+
+  // Keep what is in view still: note where a row in view sits now, and put it back there after redrawing.
+  const anchor = [...tbody.rows].find((tr) => tr.dataset.id && tr.getBoundingClientRect().bottom > sc.getBoundingClientRect().top + 1);
+  const anchorId = anchor?.dataset.id;
+  const anchorTop = anchor?.getBoundingClientRect().top;
+
+  const editIndex = editingId ? rowItems.findIndex((it) => it.key === editingId) : -1;
+  const ranges = [[from, to]];
+  if (editIndex !== -1 && (editIndex < from || editIndex >= to)) ranges.push([editIndex, editIndex + 1]);
+  ranges.sort((a, b) => a[0] - b[0]);
+  // The row being edited is the same element from paint to paint, so what is typed in it stays (a render, which
+  // rebuilds it from the entry, is the exception).
+  const keep = force ? null : tbody.querySelector("tr.editing");
+  const rows = [];
+  let at = 0;
+  for (const [a, b] of ranges) {
+    if (a > at) rows.push(spacerRow(offsets[a] - offsets[at]));
+    for (let i = a; i < b; i++) {
+      const tr = keep && rowItems[i].key === keep.dataset.id ? keep : itemRow(rowItems[i]);
+      tr.dataset.item = i;
+      rows.push(tr);
+    }
+    at = b;
+  }
+  if (at < rowItems.length) rows.push(spacerRow(offsets[rowItems.length] - offsets[at]));
+  tbody.replaceChildren(...rows);
+  painted = { from, to };
+  applySelection();
+
+  // Measure what was drawn, so the spacers and the next window line up with the real rows.
+  const sums = new Map();
+  for (const tr of tbody.rows) {
+    if (!tr.dataset.item) continue;
+    const it = rowItems[tr.dataset.item];
+    const h = tr.getBoundingClientRect().height;
+    rowHeights.set(it.key, h);
+    const s = sums.get(it.kind) ?? [0, 0];
+    sums.set(it.kind, [s[0] + h, s[1] + 1]);
+  }
+  for (const [k, [sum, n]] of sums) kindHeights.set(k, sum / n);
+  offsets = rowOffsets();
+  const spacers = [...tbody.querySelectorAll(":scope > tr.spacer")];
+  // Resize the spacers to the measured heights.
+  let i = 0;
+  at = 0;
+  for (const [a, b] of ranges) {
+    if (a > at) spacers[i++].firstChild.style.height = offsets[a] - offsets[at] + "px";
+    at = b;
+  }
+  if (at < rowItems.length) spacers[i].firstChild.style.height = offsets[rowItems.length] - offsets[at] + "px";
+
+  if (anchorId && !force) {
+    const again = tbody.querySelector(`tr[data-id="${anchorId}"]`);
+    if (again) sc.scrollTop += again.getBoundingClientRect().top - anchorTop;
+  }
+}
+
+let paintQueued = false;
+function queuePaint() {
+  if (paintQueued) return;
+  paintQueued = true;
+  requestAnimationFrame(() => {
+    paintQueued = false;
+    if (account) paintRows();
+  });
+}
+
+// Scroll so an entry's row (or any row of the register, by index) is in view, putting it on the page first.
+// block: as scrollIntoView's (center, nearest, end).
+function revealItem(index, block = "nearest") {
+  if (index < 0 || index >= rowItems.length) return;
+  const sc = scroller();
+  const offsets = rowOffsets();
+  const y = bodyTop() + offsets[index];
+  const h = offsets[index + 1] - offsets[index];
+  if (block === "center") sc.scrollTop = y - (sc.clientHeight - h) / 2;
+  else if (block === "end") sc.scrollTop = y + h - sc.clientHeight;
+  else if (y < sc.scrollTop || y + h > sc.scrollTop + sc.clientHeight) sc.scrollTop = y < sc.scrollTop ? y : y + h - sc.clientHeight;
+  paintRows();
+  // The real row may differ from the estimate it was scrolled to; settle on the row itself.
+  $("entries").querySelector(`tr[data-item="${index}"]`)?.scrollIntoView({ block });
+  paintRows();
+}
+
+function revealEntry(id, block = "nearest") {
+  revealItem(rowItems.findIndex((it) => it.key === id), block);
 }
 
 function todayRow() {
@@ -2444,7 +2626,11 @@ $("reset").addEventListener("click", () => resetNewEntry());
 pairAmounts($("in-debit"), $("in-credit"));
 wireAutofill($("in-payee"), $("in-debit"), $("in-credit"), $("in-notes"), $("in-category"));
 wireTransferPayee($("in-category"), $("in-payee"), $("in-notes"));
-document.querySelector(".scroll").addEventListener("scroll", closeRowMenu);
+document.querySelector(".scroll").addEventListener("scroll", () => {
+  closeRowMenu();
+  queuePaint();
+});
+window.addEventListener("resize", queuePaint);
 $("add").addEventListener("click", () => addEntry().catch(fail));
 $("new-entry").addEventListener("keydown", (ev) => {
   // Enter on a button presses that button (Add, Clear), so the row leaves it alone.

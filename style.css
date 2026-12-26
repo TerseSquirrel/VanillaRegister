@@ -803,6 +803,17 @@ tbody tr.cp-changed td:first-child {
 }
 
 /* Between today and the future entries (app.js todayRow). */
+/* Stands in for the rows above and below the ones on the page (paintRows). */
+#register tbody tr.spacer,
+#register tbody tr.spacer:hover {
+  background: none;
+}
+
+#register tbody tr.spacer td {
+  padding: 0;
+  border: 0;
+}
+
 #register tbody tr.today-line td {
   padding: 0.05rem 0.6rem;
   background: var(--page);
@@ -904,7 +915,7 @@ tbody tr.cp-changed td:first-child {
     display: none;
   }
 
-  #register tbody tr:not(.checkpoint):not(.month):not(.today-line) {
+  #register tbody tr:not(.checkpoint):not(.month):not(.today-line):not(.spacer) {
     display: flex;
     flex-wrap: wrap;
     align-items: baseline;
@@ -960,7 +971,7 @@ tbody tr.cp-changed td:first-child {
   }
 
   /* Top line: payee, then the two number columns; a break; then date, category and status. */
-  #register tbody tr:not(.checkpoint):not(.month):not(.today-line)::after {
+  #register tbody tr:not(.checkpoint):not(.month):not(.today-line):not(.spacer)::after {
     content: "";
     order: 4;
     flex-basis: 100%;
@@ -1038,7 +1049,7 @@ tbody tr.cp-changed td:first-child {
   }
 
   /* Swiping a card sideways flips its status (app.js wireTouch); up and down still scroll. */
-  #register tbody tr:not(.month):not(.checkpoint) {
+  #register tbody tr:not(.month):not(.checkpoint):not(.spacer) {
     touch-action: pan-y;
   }
 

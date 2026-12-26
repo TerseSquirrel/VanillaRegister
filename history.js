@@ -28,12 +28,16 @@ let historyQueue = Promise.resolve(); // comparisons run one at a time, in the o
 let historyFilter = { type: "", account: "" };
 
 async function historySnapshot() {
-  const tx = db.transaction([ACCOUNTS, STORE, CHECKPOINTS]);
-  const [list, all, cps] = await Promise.all(
-    [ACCOUNTS, STORE, CHECKPOINTS].map((name) => request(tx.objectStore(name).getAll()))
-  );
+  const tx = db.transaction([ACCOUNTS, CHECKPOINTS]);
+  const [list, cps, all] = await Promise.all([
+    request(tx.objectStore(ACCOUNTS).getAll()),
+    request(tx.objectStore(CHECKPOINTS).getAll()),
+    allEntries(), // app.js keeps every entry in memory
+  ]);
   const byId = (rows) => new Map(rows.map((r) => [r.id, r]));
-  return { accounts: byId(list), entries: byId(all), checkpoints: byId(cps) };
+  // Sorted by id, as a read from storage returns them, so the history's records come out in the same order.
+  const entries = new Map([...all].sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)));
+  return { accounts: byId(list), entries, checkpoints: byId(cps) };
 }
 
 // The records each saved change touched, so a comparison reads and compares only those, not the whole register

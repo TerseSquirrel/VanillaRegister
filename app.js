@@ -8,7 +8,7 @@ const HISTORY = "history"; // the transaction history, history.js
 const HISTORY_DAYS = 30; // how far back the transaction history keeps and shows
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.10.0";
+const APP_VERSION = "0.10.1";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -156,10 +156,78 @@ function write(fn, storeName = STORE, quiet = false) {
   return finished(tx, quiet);
 }
 
+// ── Every entry, in memory ──────────────────────────────────────────────────
+// Opening an account and the account menu need every entry; reading 10,000 back from storage each time took most
+// of the wait. One copy is kept here instead, read once and kept in step with every write made in this tab (all of
+// them go through put, delete or clear, applied when the transaction completes; an aborted one changes nothing).
+// A change from another tab drops the copy, and the next read takes it fresh.
+
+let entryCache = null; // Map id -> entry, or null until read
+let entryLoad = null; // the read in flight
+let entryWrites = 0; // counts applied writes, so a read that started before one is not kept
+const entryOps = new WeakMap(); // IDBTransaction -> its writes to the entries, in order
+
+function allEntries() {
+  if (entryCache) return Promise.resolve(entryCache);
+  if (!entryLoad) {
+    const at = entryWrites;
+    entryLoad = request(db.transaction(STORE).objectStore(STORE).getAll()).then((list) => {
+      entryLoad = null;
+      if (at !== entryWrites) return allEntries(); // a write landed while reading: read again
+      entryCache = new Map(list.map((e) => [e.id, e]));
+      return entryCache;
+    });
+  }
+  return entryLoad;
+}
+
+function dropEntryCache() {
+  entryCache = null;
+  entryWrites++;
+}
+
+{
+  const proto = IDBObjectStore.prototype;
+  const { put, delete: del, clear } = proto;
+  const note = (store, op) => {
+    if (store.name !== STORE) return;
+    let ops = entryOps.get(store.transaction);
+    if (!ops) {
+      ops = [];
+      entryOps.set(store.transaction, ops);
+      store.transaction.addEventListener("complete", () => {
+        entryWrites++;
+        if (!entryCache) return;
+        for (const [kind, x] of ops) {
+          if (kind === "put") entryCache.set(x.id, x);
+          else if (kind === "delete") entryCache.delete(x);
+          else if (kind === "clear") entryCache.clear();
+          else entryCache = null; // a write the copy cannot follow: read fresh next time
+          if (!entryCache) break;
+        }
+      });
+    }
+    ops.push(op);
+  };
+  proto.put = function (value) {
+    note(this, value && typeof value.id === "string" ? ["put", structuredClone(value)] : ["unknown"]);
+    return put.apply(this, arguments);
+  };
+  proto.delete = function (key) {
+    note(this, typeof key === "string" ? ["delete", key] : ["unknown"]);
+    return del.apply(this, arguments);
+  };
+  proto.clear = function () {
+    note(this, ["clear"]);
+    return clear.apply(this, arguments);
+  };
+}
+
 // Another tab saved something: reload the accounts, settings and this tab's account, keeping its place.
 // A row or account name being edited here is left alone; the reload waits until that edit ends.
 let reloadPending = false;
 channel?.addEventListener("message", () => {
+  dropEntryCache(); // that tab wrote to storage, not to this copy
   reloadPending = true;
   reloadIfIdle();
 });
@@ -238,11 +306,9 @@ async function openAccount(id, { keepPlace = false } = {}) {
   checkpoints = [];
   otherEntries = [];
   if (account) {
-    const [loaded, cps, all] = await Promise.all([
-      byAccount(STORE, account.id),
-      byAccount(CHECKPOINTS, account.id),
-      request(db.transaction(STORE).objectStore(STORE).getAll()),
-    ]);
+    const [cache, cps] = await Promise.all([allEntries(), byAccount(CHECKPOINTS, account.id)]);
+    const all = [...cache.values()];
+    const loaded = all.filter((e) => e.account === account.id);
     otherEntries = all
       .filter((e) => e.account !== account.id)
       .sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
@@ -350,7 +416,7 @@ async function setArchived(a, archived) {
 // Each account's balance today, and how many of its entries dated today or earlier are still Follow Up (the
 // status bar's unreconciled past transactions).
 async function accountBalances() {
-  const all = await request(db.transaction(STORE).objectStore(STORE).getAll());
+  const all = (await allEntries()).values();
   const today = todayString();
   const sums = new Map();
   const due = new Map();

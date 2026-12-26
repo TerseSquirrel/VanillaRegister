@@ -130,6 +130,7 @@ function describeChanges(before, after, label) {
       renamed.add(a.id);
       add("other", a.id, `Renamed the account "${was.name}" to "${a.name}"`);
     }
+    if (!!was.archived !== !!a.archived) add("other", a.id, `${a.archived ? "Archived" : "Unarchived"} the account ${a.name}`);
   }
 
   // Entries. A transfer and its twin in the other account are one change: the first one seen speaks for both.

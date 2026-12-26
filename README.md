@@ -22,7 +22,7 @@ A plain checkbook register in the browser. It's written in plain HTML, CSS and J
 
 **Accounts and transfers**
 
-- Click the account name for every account with its balance, plus New account, Rename and Delete account.
+- Click the account name for every account with its balance, plus New account, Rename, Archive account and Delete account. An archived account leaves the list for the Archive flyout (tap Archive on a phone), keeps its entries, and is no longer offered for transfers or moves; open it from there to Unarchive it.
 - A transfer is an entry with the category Transfer and another account as its payee (the other accounts come first in Payee's suggestions, marked ⇄ Transfer, and picking one fills in Transfer; setting Transfer after typing a payee fits it to the account it starts, or moves it to Notes). The opposite entry appears in that account, and the two stay in step: date, amount, status and notes change on both, and a delete removes both.
 
 ![Vanilla Register on a phone: the register as cards, and the edit sheet](docs/screenshot-mobile.png)

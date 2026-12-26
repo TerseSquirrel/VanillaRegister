@@ -579,6 +579,16 @@ td.actions button + button {
   font-variant-numeric: tabular-nums;
 }
 
+/* The Archive flyout sizes to its rows, so name and balance sit side by side instead of floating. */
+#account-menu .archive .item {
+  display: flex;
+  justify-content: space-between;
+}
+
+#account-menu .archive .menu-amount {
+  float: none;
+}
+
 /* No accounts left: only the header and a way to start one. */
 #empty {
   display: none;
@@ -692,6 +702,18 @@ dialog.box form button.danger {
 
 .has-sub:hover > .submenu {
   display: block;
+}
+
+#account-button.archived #title-text::after {
+  content: "Archived";
+  margin-left: 0.5em;
+  padding: 0.05em 0.4em;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--muted-2);
+  font-size: 0.55em;
+  font-weight: normal;
+  vertical-align: middle;
 }
 
 .menu .item.disabled {
@@ -1309,6 +1331,11 @@ tbody tr.cp-changed td:first-child {
 
   #account-menu .item.current::before {
     left: 0.85rem;
+  }
+
+  /* No flyout in the sheet: tapping Archive lists the archived accounts in the sheet itself. */
+  #account-menu .archive > .submenu {
+    display: none;
   }
 }
 

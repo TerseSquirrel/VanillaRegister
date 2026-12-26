@@ -54,6 +54,7 @@ let syncTimer = null;
 let syncRunning = null; // the sync in flight
 let syncAgain = false; // a change arrived while one ran
 let applyingRemote = false;
+let otherTabWrote = false; // another tab saved something since this tab last compared everything
 let changeCount = 0; // changes saved here since the page opened
 let syncedCount = 0; // how many of them the last finished sync carried up
 let syncStatus = ""; // "", "syncing", "synced", "reconnect", "error"
@@ -294,13 +295,28 @@ async function createDriveFile(data) {
   return res.json();
 }
 
+// The file on Drive is gzipped JSON (a seventh the size), so each sync moves well under a megabyte instead of
+// several. A browser without CompressionStream writes plain JSON; reading takes either.
 async function updateDriveFile(id, data) {
+  const json = JSON.stringify(backupOf(data));
+  const zipped = "CompressionStream" in window;
   const res = await drive(`${DRIVE_UPLOAD}/files/${id}?uploadType=media&fields=id,version`, {
     method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(backupOf(data)),
+    headers: { "Content-Type": zipped ? "application/gzip" : "application/json" },
+    body: zipped ? await gzip(json) : json,
   });
   return res.json();
+}
+
+function gzip(text) {
+  return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
+}
+
+// The file's text, whether it was stored gzipped or as plain JSON (files written before 0.12.0).
+async function driveText(res) {
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return new TextDecoder().decode(bytes);
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
 }
 
 async function driveVersion(id) {
@@ -310,7 +326,7 @@ async function driveVersion(id) {
 
 async function readDriveFile(id) {
   const res = await drive(`${DRIVE_API}/files/${id}?alt=media`);
-  const data = await res.json();
+  const data = JSON.parse(await driveText(res));
   const { accounts: list, entries: all, checkpoints: cps } = readBackup(data);
   return { accounts: list, entries: all, checkpoints: cps, history: cleanHistory(data.history), stamps: cleanMeta(data.stamps), gone: cleanMeta(data.gone) };
 }
@@ -349,6 +365,17 @@ async function runSync() {
   if (!haveToken()) throw new ReconnectNeeded();
   showSync("syncing");
   const carried = changeCount; // changes made after this read wait for the next sync
+  // A quiet poll: Drive has the version this browser last synced, and nothing was saved here or in another tab
+  // since. There is nothing to merge, so the register is not read and compared (a third of a second with 10,000
+  // entries, every 30 seconds).
+  if (syncState.fileId && syncState.base && carried === syncedCount && !otherTabWrote) {
+    const version = await driveVersion(syncState.fileId);
+    if (version === syncState.version) {
+      offlineNoticed = false;
+      return showSync("synced");
+    }
+  }
+  otherTabWrote = false;
   const local = withLocalMeta(syncState.base, await localSnapshot());
   if (!syncState.fileId) {
     const found = await findDriveFile();
@@ -629,6 +656,10 @@ async function disconnectDrive() {
 }
 
 let syncStarted = false;
+channel?.addEventListener("message", () => {
+  otherTabWrote = true; // its changes reach Drive through the next full sync here too, should that tab have no token
+});
+
 async function startSync() {
   if (syncStarted) return;
   syncStarted = true;

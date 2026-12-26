@@ -8,7 +8,7 @@ const HISTORY = "history"; // the transaction history, history.js
 const HISTORY_DAYS = 30; // how far back the transaction history keeps and shows
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.10.1";
+const APP_VERSION = "0.11.0";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -366,6 +366,7 @@ async function start() {
   await openAccount(sessionStorage.getItem(TAB_ACCOUNT_KEY) || current);
   if (typeof startHistory === "function") await startHistory();
   if (typeof startSync === "function") await startSync(); // sync.js may still be loading; it starts itself then
+  checkForUpdate();
 }
 
 // A new account starts empty, with its name ready to type over.
@@ -1750,10 +1751,14 @@ function inlineEditDirty() {
 }
 
 // Leaving the page (reload, close, navigate away) with typing that is not saved: the browser asks first.
-window.addEventListener("beforeunload", (ev) => {
+// Typing on screen that is not saved: the sheet's fields, or the new-entry row or a row edited in place.
+function unsavedTyping() {
   const sheet = $("sheet");
-  const unsaved = sheet.open ? sheetDirty() : !isMobile() && (newEntryPending() || inlineEditDirty());
-  if (!unsaved) return;
+  return sheet.open ? sheetDirty() : !isMobile() && (newEntryPending() || inlineEditDirty());
+}
+
+window.addEventListener("beforeunload", (ev) => {
+  if (!unsavedTyping()) return;
   ev.preventDefault();
   ev.returnValue = "";
 });
@@ -2723,6 +2728,72 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 start().catch(fail);
 
 // Offline support for the installed app (sw.js). Not on file:// pages, where browsers have no service workers.
+// ── Updates ─────────────────────────────────────────────────────────────────
+// A fresh page load gets a new release at once (sw.js asks the network first), but an app left open, or a phone app
+// brought back from the background, keeps the code it loaded. So on opening and on every return to the page, the
+// app asks for app.js again and compares its version. A different one reloads the page when nothing would be lost;
+// otherwise a button in the status bar does it when they are ready.
+
+const UPDATE_KEY = "vanilla-register.update"; // the version this tab last reloaded for
+const UPDATE_EVERY = 60 * 1000; // at most one check a minute
+let updateCheckedAt = 0;
+let updateVersion = null; // the newer version found, once one is
+
+async function checkForUpdate() {
+  if (location.protocol === "file:" || updateVersion || Date.now() - updateCheckedAt < UPDATE_EVERY) return;
+  updateCheckedAt = Date.now();
+  let text;
+  try {
+    const res = await fetch("app.js", { cache: "no-cache" });
+    if (!res.ok) return;
+    text = await res.text();
+  } catch {
+    return; // offline: the next return to the page asks again
+  }
+  const version = text.match(/const APP_VERSION = "([^"]+)"/)?.[1];
+  if (!version || version === APP_VERSION) return;
+  updateVersion = version;
+  applyUpdate();
+}
+
+// What holds a reload back: "typing" (something unsaved on screen, a dialog or a name being edited), "sync" (a
+// sync in flight or about to start; returning to the page starts one), or "" for nothing.
+function reloadHeldBy() {
+  if (unsavedTyping() || editingId || $("title-input") || document.querySelector("dialog[open]")) return "typing";
+  if (typeof syncRunning !== "undefined" && (syncRunning || syncTimer)) return "sync";
+  return "";
+}
+
+function applyUpdate() {
+  if (!updateVersion) return;
+  // A reload that came back on the old code (a slow network served the saved copy) does not reload again.
+  const tried = sessionStorage.getItem(UPDATE_KEY) === updateVersion;
+  const held = tried ? "tried" : reloadHeldBy();
+  if (!held) {
+    sessionStorage.setItem(UPDATE_KEY, updateVersion);
+    location.reload();
+    return;
+  }
+  if (held === "sync") setTimeout(applyUpdate, 1000); // a sync takes a moment; reload once it is done
+  else $("status-update").hidden = false;
+}
+
+$("status-update").addEventListener("click", () => {
+  if (unsavedTyping() && !confirm("Reload for the new version? What you have typed and not saved will be lost.")) return;
+  sessionStorage.setItem(UPDATE_KEY, updateVersion);
+  location.reload();
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (updateVersion) applyUpdate();
+  else checkForUpdate();
+});
+// A page restored from the browser's back/forward cache is a resume too.
+window.addEventListener("pageshow", (ev) => {
+  if (ev.persisted) checkForUpdate();
+});
+
 if ("serviceWorker" in navigator && location.protocol !== "file:") {
   navigator.serviceWorker.register("sw.js").catch((err) => console.warn("Offline support unavailable:", err));
 }

@@ -199,12 +199,17 @@ async function migrateLegacy() {
 
 // ── Accounts ────────────────────────────────────────────────────────────────
 
-let accounts = []; // sorted by name: [{ id, name, created }]
+let accounts = []; // sorted by name: [{ id, name, created, archived? }]
 let account = null; // the account on screen; null when there are no accounts (a first visit, or all deleted)
 let otherEntries = []; // every other account's entries, in register order: suggestions and autofill draw on them too
 
 function sortAccounts() {
   accounts.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || a.created - b.created);
+}
+
+// Accounts not archived: the ones listed first in the account menu and offered for transfers and moves.
+function activeAccounts() {
+  return accounts.filter((a) => !a.archived);
 }
 
 async function createAccount(name) {
@@ -223,7 +228,7 @@ function byAccount(storeName, id) {
 // keepPlace: a reload of the same account, which keeps the highlighted rows and scroll position.
 async function openAccount(id, { keepPlace = false } = {}) {
   const same = keepPlace && account && accounts.some((a) => a.id === account.id) && id === account.id;
-  account = accounts.find((a) => a.id === id) ?? accounts[0] ?? null;
+  account = accounts.find((a) => a.id === id) ?? activeAccounts()[0] ?? accounts[0] ?? null;
   editingId = null;
   if (!same) {
     selectedId = null;
@@ -313,8 +318,22 @@ async function deleteAccount() {
     .forEach(({ transfer, transferAccount, ...rest }) => tx.objectStore(STORE).put(rest));
   await finished(tx);
   accounts = accounts.filter((a) => a !== gone);
-  await openAccount(accounts[0]?.id);
+  await openAccount((activeAccounts()[0] ?? accounts[0])?.id);
   flashStatus(`Deleted ${gone.name}`);
+}
+
+// An archived account leaves the account list for the Archive flyout, and is no longer offered for transfers or
+// moves. Its entries stay as they are, transfers into it included. The register moves to the next active account.
+async function setArchived(a, archived) {
+  const next = { ...a };
+  if (archived) next.archived = true;
+  else delete next.archived;
+  await write((store) => store.put(next), ACCOUNTS);
+  accounts = accounts.map((x) => (x === a ? next : x));
+  sortAccounts();
+  if (archived) await openAccount((activeAccounts()[0] ?? next).id);
+  else await openAccount(next.id);
+  flashStatus(`${archived ? "Archived" : "Unarchived"} ${next.name}`);
 }
 
 // Each account's current balance (entries dated today or earlier), for the account menu.
@@ -357,7 +376,7 @@ async function openAccountMenu() {
     li.setAttribute("role", "separator");
     return li;
   };
-  const rows = accounts.map((a) => {
+  const accountRow = (a) => {
     const name = document.createElement("span");
     name.textContent = a.name;
     const count = due.get(a.id) ?? 0;
@@ -374,26 +393,58 @@ async function openAccountMenu() {
     amount.className = "menu-amount " + signClass(cents);
     amount.textContent = dollars(cents);
     return item([name, amount], () => openAccount(a.id).catch(fail), a === account ? "current" : "");
-  });
+  };
+  const rows = activeAccounts().map(accountRow);
+  // Archived accounts sit in a flyout under Archive; on a phone, tapping Archive shows them in the sheet.
+  const archived = accounts.filter((a) => a.archived);
+  const archive = [];
+  if (archived.length) {
+    const li = document.createElement("li");
+    li.className = "item has-sub archive";
+    li.setAttribute("role", "menuitem");
+    li.setAttribute("aria-haspopup", "true");
+    li.textContent = "Archive";
+    const sub = document.createElement("ul");
+    sub.className = "submenu";
+    sub.setAttribute("role", "menu");
+    sub.append(...archived.map(accountRow));
+    li.append(sub);
+    li.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      if (!isMobile() || ev.target.closest(".submenu")) return;
+      bar.querySelector("h2").textContent = "Archive";
+      bar.querySelector("button").onclick = (e) => {
+        e.stopPropagation();
+        openAccountMenu().catch(fail);
+      };
+      menu.replaceChildren(bar, ...archived.map(accountRow));
+    });
+    archive.push(li);
+  }
   // On a phone the menu fills the screen under a bar with a back arrow; picking an account is the choice.
   const bar = document.createElement("li");
   bar.className = "sheet-bar";
   bar.setAttribute("role", "presentation");
   bar.innerHTML =
     '<button type="button" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg></button><h2>Accounts</h2>';
-  bar.querySelector("button").addEventListener("click", closeRowMenu);
+  bar.querySelector("button").onclick = closeRowMenu;
   menu.replaceChildren(
     bar,
     ...rows,
-    ...(rows.length ? [divider()] : []),
+    ...archive,
+    ...(rows.length || archive.length ? [divider()] : []),
     item("New account…", () => newAccount().catch(fail)),
     item("Rename…", startTitleEdit, account ? "" : "disabled"),
+    account?.archived
+      ? item("Unarchive account", () => setArchived(account, false).catch(fail))
+      : item("Archive account", () => setArchived(account, true).catch(fail), account ? "" : "disabled"),
     item("Delete account…", () => deleteAccount().catch(fail), account ? "danger" : "danger disabled")
   );
   menu.hidden = false;
   const r = $("account-button").getBoundingClientRect();
   menu.style.left = Math.min(r.left, innerWidth - menu.offsetWidth - 4) + "px";
   menu.style.top = r.bottom + 4 + "px";
+  menu.classList.toggle("flip", menu.getBoundingClientRect().right + menu.offsetWidth > innerWidth);
 }
 
 // ── Transfers ───────────────────────────────────────────────────────────────
@@ -523,7 +574,12 @@ function readBackup(data) {
     if (!Array.isArray(data.accounts)) bad("The backup has no list of accounts.");
     list = data.accounts.map((a, i) => {
       if (!a || typeof a.id !== "string" || !a.id || typeof a.name !== "string") bad(`Account ${i + 1} is not complete.`);
-      return { id: a.id, name: a.name.trim() || DEFAULT_ACCOUNT, created: Number.isFinite(a.created) ? a.created : Date.now() };
+      return {
+        id: a.id,
+        name: a.name.trim() || DEFAULT_ACCOUNT,
+        created: Number.isFinite(a.created) ? a.created : Date.now(),
+        ...(a.archived === true ? { archived: true } : {}),
+      };
     });
   } else {
     const name = typeof data.title === "string" && data.title.trim() ? data.title.trim() : DEFAULT_ACCOUNT;
@@ -666,6 +722,8 @@ async function importRegister(file) {
 
 function showTitle() {
   $("title-text").textContent = account ? account.name : "No accounts";
+  $("account-button").classList.toggle("archived", !!account?.archived);
+  $("account-button").title = account?.archived ? "Switch account (this one is archived)" : "Switch account";
   document.title = account ? `${APP_NAME} - ${account.name}` : APP_NAME;
 }
 
@@ -823,7 +881,7 @@ function refreshSuggestions() {
   fillSuggestions("payee-list", "payee");
   // The other accounts come first among payees, marked as transfers: picking one makes the entry a transfer,
   // so the category never has to be set before the payee.
-  const others = accounts.filter((a) => a !== account);
+  const others = activeAccounts().filter((a) => a !== account);
   const names = new Set(others.map((a) => a.name.trim().toLowerCase()));
   const plain = [...$("payee-list").options].filter((o) => !names.has(o.value.trim().toLowerCase()));
   $("payee-list").replaceChildren(...others.map((a) => new Option("⇄ Transfer", a.name)), ...plain);
@@ -855,7 +913,7 @@ function fitPayeeToAccount(payee, notes) {
   const text = payee.value.trim();
   if (!text || otherAccountNamed(text)) return;
   const key = text.toLowerCase();
-  const starts = accounts.filter((a) => a !== account && a.name.trim().toLowerCase().startsWith(key));
+  const starts = activeAccounts().filter((a) => a !== account && a.name.trim().toLowerCase().startsWith(key));
   if (starts.length === 1) {
     payee.value = starts[0].name;
     return;
@@ -2207,7 +2265,7 @@ function openRowMenu(list, x, y) {
       ]);
 
   // Transfers stay put: each is tied to its twin in the account it names.
-  const others = accounts.filter((a) => a !== account);
+  const others = activeAccounts().filter((a) => a !== account);
   const moveLabel = many ? `Move ${list.length} Transactions` : "Move Transaction";
   const moveTo =
     others.length && !list.some((e) => e.transfer)

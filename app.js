@@ -8,7 +8,7 @@ const HISTORY = "history"; // the transaction history, history.js
 const HISTORY_DAYS = 30; // how far back the transaction history keeps and shows
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.12.0";
+const APP_VERSION = "0.12.1";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -1621,6 +1621,7 @@ async function addEntry() {
   resetNewEntry(); // back to today's date for the next entry
   inputs.payee.focus();
   render();
+  showSelection(true); // the saved entry is selected; scroll to it if it landed off screen
   return true;
 }
 

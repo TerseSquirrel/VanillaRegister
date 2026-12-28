@@ -316,7 +316,20 @@ tfoot td {
   position: sticky;
   bottom: 0;
   z-index: 1;
+  /* A pinch of page between the entries and the new-entry row; opaque, so rows never show through it. */
+  border-top: 0.4rem solid var(--page);
   box-shadow: inset 0 2px 0 var(--rule);
+}
+
+/* The column lines (and the table's left edge) would run through that gap; a strip of page covers them. */
+tfoot td::before {
+  content: "";
+  position: absolute;
+  top: -0.4rem;
+  left: -1px;
+  right: -1px;
+  height: 0.4rem;
+  background: var(--page);
 }
 
 /* Keep a row clear of the sticky header and footer when the arrows scroll to it. */
@@ -1264,7 +1277,7 @@ tbody tr.cp-changed td:first-child {
     line-height: 1;
     color: #fff;
     /* See-through, so the balance under it stays readable; the + stays solid white. */
-    background: rgba(46, 125, 50, 0.55);
+    background: rgba(46, 125, 50, 0.45);
     -webkit-backdrop-filter: blur(3px);
     backdrop-filter: blur(3px);
     box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);

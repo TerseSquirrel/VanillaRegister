@@ -8,7 +8,7 @@ const HISTORY = "history"; // the transaction history, history.js
 const HISTORY_DAYS = 30; // how far back the transaction history keeps and shows
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.12.2";
+const APP_VERSION = "0.12.3";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -366,6 +366,7 @@ async function start() {
   accounts = list;
   sortAccounts();
   await migrateLegacy();
+  await repairNegatives();
   await openAccount(sessionStorage.getItem(TAB_ACCOUNT_KEY) || current);
   if (typeof startHistory === "function") await startHistory();
   if (typeof startSync === "function") await startSync(); // sync.js may still be loading; it starts itself then
@@ -682,16 +683,16 @@ function readBackup(data) {
     ids.add(e.id);
     if (!isDate(e.date)) bad(`${where} has no valid date.`);
     if (!Number.isFinite(e.seq)) bad(`${where} has no order number (seq).`);
-    if (e.debit < 0 || e.credit < 0) bad(`${where} has a negative amount.`);
-    if (!isCents(e.debit) || !isCents(e.credit)) bad(`${where} has an amount that is not whole cents.`);
+    const amount = unsigned(e); // a negative saved before 0.12.2 moves to the other column, not refused
+    if (!isCents(amount.debit) || !isCents(amount.credit)) bad(`${where} has an amount that is not whole cents.`);
     return {
       id: e.id,
       account: accountOf(e, where),
       seq: e.seq,
       date: e.date,
       payee: String(e.payee ?? e.description ?? ""),
-      debit: e.debit,
-      credit: e.credit,
+      debit: amount.debit,
+      credit: amount.credit,
       status: normalStatus(e.status),
       category: String(e.category ?? ""),
       notes: String(e.notes ?? ""),
@@ -848,6 +849,21 @@ function startTitleEdit() {
     if (ev.key === "Escape") finish(false).catch(fail);
   });
   input.addEventListener("blur", () => finish(true).catch(fail));
+}
+
+// An entry's amounts with any negative moved to the other column: a credit of -X is a debit of X, and the
+// reverse, so the balance is unchanged. Versions before 0.12.2 let a negative be saved; backups, Drive copies
+// and stored entries from them are put right as they are read.
+function unsigned({ debit, credit }) {
+  if (!(debit < 0 || credit < 0)) return { debit, credit };
+  return { debit: Math.max(debit, 0) + Math.max(-credit, 0), credit: Math.max(credit, 0) + Math.max(-debit, 0) };
+}
+
+// Put right any stored entry with a negative amount (see unsigned). A change like any other, so sync carries it.
+async function repairNegatives() {
+  const all = await request(db.transaction(STORE).objectStore(STORE).getAll());
+  const fixed = all.filter((e) => e.debit < 0 || e.credit < 0).map((e) => ({ ...e, ...unsigned(e) }));
+  if (fixed.length) await write((store) => fixed.forEach((e) => store.put(e)));
 }
 
 function toCents(value) {

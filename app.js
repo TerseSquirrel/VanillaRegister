@@ -8,7 +8,7 @@ const HISTORY = "history"; // the transaction history, history.js
 const HISTORY_DAYS = 30; // how far back the transaction history keeps and shows
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.12.1";
+const APP_VERSION = "0.12.2";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -682,6 +682,7 @@ function readBackup(data) {
     ids.add(e.id);
     if (!isDate(e.date)) bad(`${where} has no valid date.`);
     if (!Number.isFinite(e.seq)) bad(`${where} has no order number (seq).`);
+    if (e.debit < 0 || e.credit < 0) bad(`${where} has a negative amount.`);
     if (!isCents(e.debit) || !isCents(e.credit)) bad(`${where} has an amount that is not whole cents.`);
     return {
       id: e.id,
@@ -1581,6 +1582,14 @@ function validate(entry, inputs) {
   if (!entry.payee) {
     inputs.payee.focus();
     return false;
+  }
+  // The boxes' min="0" only marks a negative as invalid; it still saves, and a backup or sync then refuses it.
+  for (const side of ["debit", "credit"]) {
+    if (entry[side] < 0) {
+      flashStatus("An amount can't be negative: use the other column");
+      inputs[side].focus();
+      return false;
+    }
   }
   if (entry.debit && entry.credit) {
     inputs.credit.focus();

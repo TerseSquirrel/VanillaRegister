@@ -297,19 +297,29 @@ async function createDriveFile(data) {
 
 // The file on Drive is gzipped JSON (a seventh the size), so each sync moves well under a megabyte instead of
 // several. A browser without CompressionStream writes plain JSON; reading takes either.
+async function driveBody(data) {
+  const json = new Blob([JSON.stringify(backupOf(data))], { type: "application/json" });
+  return "CompressionStream" in window ? gzip(json) : json;
+}
+
+// The size of the data last synced, as it is sent to Drive; null when not connected or nothing has synced yet.
+async function syncedSize() {
+  return syncState?.base ? (await driveBody(syncState.base)).size : null;
+}
+
 async function updateDriveFile(id, data) {
-  const json = JSON.stringify(backupOf(data));
-  const zipped = "CompressionStream" in window;
+  const body = await driveBody(data);
   const res = await drive(`${DRIVE_UPLOAD}/files/${id}?uploadType=media&fields=id,version`, {
     method: "PATCH",
-    headers: { "Content-Type": zipped ? "application/gzip" : "application/json" },
-    body: zipped ? await gzip(json) : json,
+    headers: { "Content-Type": body.type },
+    body,
   });
   return res.json();
 }
 
-function gzip(text) {
-  return new Response(new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"))).blob();
+async function gzip(blob) {
+  const zipped = await new Response(blob.stream().pipeThrough(new CompressionStream("gzip"))).blob();
+  return new Blob([zipped], { type: "application/gzip" });
 }
 
 // The file's text, whether it was stored gzipped or as plain JSON (files written before 0.12.0).

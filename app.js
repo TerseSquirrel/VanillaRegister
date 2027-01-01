@@ -8,7 +8,7 @@ const HISTORY = "history"; // the transaction history, history.js
 const HISTORY_DAYS = 30; // how far back the transaction history keeps and shows
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.13.1";
+const APP_VERSION = "0.13.2";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -2758,6 +2758,7 @@ async function showStatistics() {
   const dates = all.map((e) => e.date).sort();
   // The browser's own storage figure covers every app on this site, so this measures the register's records instead.
   const size = new Blob([JSON.stringify({ accounts, entries: all, checkpoints: cps, history: hist })]).size;
+  const synced = await syncedSize(); // sync.js
   const rows = [
     ["Total accounts", count(accounts.length) + (archived ? ` (${count(archived)} archived)` : "")],
     ["Total transactions", count(all.length)],
@@ -2766,6 +2767,7 @@ async function showStatistics() {
     ["Last transaction", dates.length ? day(dates.at(-1)) : "None"],
     ["Checkpoints", count(cps.length)],
     ["Total storage size", formatBytes(size)],
+    ["Synced size", synced === null ? "Not synced" : formatBytes(synced)],
   ];
   $("statistics-list").replaceChildren(
     ...rows.flatMap(([label, value]) => {

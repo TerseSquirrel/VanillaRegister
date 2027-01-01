@@ -39,6 +39,8 @@ Tabs and windows of the same browser stay in step: a change in one shows in the 
 
 To back up, or move to another browser, use the gear (⚙): **Export** saves every account, with its transactions, checkpoints and transaction history, as one JSON file named with the date and time. **Import** reads such a file and asks whether to replace everything or add its accounts beside the ones already here.
 
+**Statistics** (gear menu) lists totals across every account: accounts, transactions, how many are not reconciled, the first and last transaction dates, checkpoints, and the size of the saved records.
+
 ## Run it locally
 
 Open `index.html` in a browser, or serve the folder with any static file server.

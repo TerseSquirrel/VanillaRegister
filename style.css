@@ -1725,25 +1725,25 @@ tbody tr.cp-changed td:first-child {
   color: var(--link);
 }
 
-:is(#about, #history) .about-close {
+:is(#about, #history, #statistics) .about-close {
   padding: 1rem 1.5rem 1.25rem;
   text-align: center;
   background: none;
 }
 
-:is(#about, #history) .about-close button {
+:is(#about, #history, #statistics) .about-close button {
   min-width: 8rem;
   padding: 0.4rem 1rem;
   border-radius: 999px;
 }
 
 /* The back-arrow bar is the phone's way out; desktop has the Close button. */
-:is(#about, #history) .sheet-bar {
+:is(#about, #history, #statistics) .sheet-bar {
   display: none;
 }
 
 @media (max-width: 700px) {
-  :is(#about, #history)[open] {
+  :is(#about, #history, #statistics)[open] {
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
@@ -1757,14 +1757,14 @@ tbody tr.cp-changed td:first-child {
     box-shadow: none;
   }
 
-  :is(#about, #history) .sheet-bar {
+  :is(#about, #history, #statistics) .sheet-bar {
     display: flex;
     padding: env(safe-area-inset-top) 0.25rem 0;
     text-align: left;
     background: var(--surface);
   }
 
-  :is(#about, #history) .sheet-bar button {
+  :is(#about, #history, #statistics) .sheet-bar button {
     padding: 0;
     border: 0;
     border-radius: 50%;
@@ -1772,11 +1772,11 @@ tbody tr.cp-changed td:first-child {
     color: inherit;
   }
 
-  :is(#about, #history) .sheet-bar button:active {
+  :is(#about, #history, #statistics) .sheet-bar button:active {
     background: var(--row-alt);
   }
 
-  :is(#about, #history) .sheet-bar h2 {
+  :is(#about, #history, #statistics) .sheet-bar h2 {
     padding: 0;
     text-align: left;
     color: var(--ink);
@@ -1800,7 +1800,7 @@ tbody tr.cp-changed td:first-child {
     padding: 0.85rem 1rem;
   }
 
-  :is(#about, #history) .about-close {
+  :is(#about, #history, #statistics) .about-close {
     display: none;
   }
 }
@@ -1811,8 +1811,36 @@ tbody tr.cp-changed td:first-child {
 }
 
 @media (max-width: 700px) {
-  :is(#about, #history) .sheet-bar h2 {
+  :is(#about, #history, #statistics) .sheet-bar h2 {
     margin: 0 0.25rem;
+  }
+}
+
+/* ── Statistics ─────────────────────────────────────────────────────────────── */
+
+#statistics #statistics-list {
+  outline: none;
+}
+
+#statistics dd {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 700px) {
+  #statistics .statistics-body {
+    flex: 1;
+    overflow-y: auto;
+  }
+
+  /* The back-arrow bar already says Statistics. */
+  #statistics .statistics-body h2 {
+    display: none;
+  }
+
+  #statistics dt,
+  #statistics dd {
+    padding: 0.75rem 1rem;
   }
 }
 

@@ -8,7 +8,7 @@ const HISTORY = "history"; // the transaction history, history.js
 const HISTORY_DAYS = 30; // how far back the transaction history keeps and shows
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.12.4";
+const APP_VERSION = "0.13.0";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -614,12 +614,13 @@ function twinNote(list) {
 // Format 3: accounts. Format 2 ("payee") and 1 ("description") held one register and its title; they import as one account.
 const BACKUP_FORMAT = 3;
 
+// Everything saved besides the accounts: [entries, checkpoints, history].
+function readStores() {
+  return Promise.all([STORE, CHECKPOINTS, HISTORY].map((name) => request(db.transaction(name).objectStore(name).getAll())));
+}
+
 async function exportRegister() {
-  const [all, cps, hist] = await Promise.all([
-    request(db.transaction(STORE).objectStore(STORE).getAll()),
-    request(db.transaction(CHECKPOINTS).objectStore(CHECKPOINTS).getAll()),
-    request(db.transaction(HISTORY).objectStore(HISTORY).getAll()),
-  ]);
+  const [all, cps, hist] = await readStores();
   const backup = {
     app: APP_NAME,
     format: BACKUP_FORMAT,
@@ -2736,6 +2737,56 @@ $("menu-dark").addEventListener("click", () => {
   } catch {}
   applyTheme();
 });
+
+// ── Statistics ──────────────────────────────────────────────────────────────
+
+function formatBytes(n) {
+  if (n < 1000) return `${n} bytes`;
+  const [size, unit] = n < 999500 ? [n / 1000, "KB"] : [n / 1e6, "MB"];
+  return `${size.toLocaleString(undefined, { maximumFractionDigits: size < 10 ? 1 : 0 })} ${unit}`;
+}
+
+// Totals across every account, archived ones included.
+async function showStatistics() {
+  const [all, cps, hist] = await readStores();
+  const count = (n) => n.toLocaleString();
+  const day = (iso) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  };
+  const archived = accounts.filter((a) => a.archived).length;
+  const dates = all.map((e) => e.date).sort();
+  // The browser's own storage figure covers every app on this site, so this measures the register's records instead.
+  const size = new Blob([JSON.stringify({ accounts, entries: all, checkpoints: cps, history: hist })]).size;
+  const rows = [
+    ["Total accounts", count(accounts.length) + (archived ? ` (${count(archived)} archived)` : "")],
+    ["Total transactions", count(all.length)],
+    ["Not reconciled", count(all.filter((e) => normalStatus(e.status) !== "R").length)],
+    ["First transaction", dates.length ? day(dates[0]) : "None"],
+    ["Last transaction", dates.length ? day(dates.at(-1)) : "None"],
+    ["Checkpoints", count(cps.length)],
+    ["Total storage size", formatBytes(size)],
+  ];
+  $("statistics-list").replaceChildren(
+    ...rows.flatMap(([label, value]) => {
+      const dt = document.createElement("dt");
+      const dd = document.createElement("dd");
+      dt.textContent = label;
+      dd.textContent = value;
+      return [dt, dd];
+    })
+  );
+  $("statistics").showModal();
+}
+
+$("menu-statistics").addEventListener("click", () => {
+  closeRowMenu();
+  showStatistics().catch(fail);
+});
+$("statistics").addEventListener("click", (ev) => {
+  if (ev.target === $("statistics")) $("statistics").close();
+});
+
 $("menu-about").addEventListener("click", () => {
   closeRowMenu();
   $("about-version").textContent = APP_VERSION;

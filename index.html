@@ -91,6 +91,7 @@
     <li class="item" role="menuitemcheckbox" id="menu-dark" aria-checked="false">Dark mode</li>
     <li class="divider" role="separator"></li>
     <li class="item" role="menuitem" id="menu-history">Transaction history</li>
+    <li class="item" role="menuitem" id="menu-statistics">Statistics</li>
     <li class="item" role="menuitem" id="menu-about">About</li>
   </ul>
   <input type="file" id="import-file" accept=".json,application/json" hidden>
@@ -158,6 +159,18 @@
       <select id="history-account" aria-label="Account"></select>
     </div>
     <div id="history-list" class="history-list" tabindex="-1" autofocus></div>
+    <form method="dialog" class="about-close"><button type="submit">Close</button></form>
+  </dialog>
+
+  <dialog id="statistics" class="box" aria-labelledby="statistics-title">
+    <form method="dialog" class="sheet-bar">
+      <button type="submit" aria-label="Back" title="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg></button>
+      <h2>Statistics</h2>
+    </form>
+    <div class="statistics-body">
+      <h2 id="statistics-title">Statistics</h2>
+      <dl id="statistics-list" tabindex="-1" autofocus></dl>
+    </div>
     <form method="dialog" class="about-close"><button type="submit">Close</button></form>
   </dialog>
 

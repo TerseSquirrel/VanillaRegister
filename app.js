@@ -8,7 +8,7 @@ const HISTORY = "history"; // the transaction history, history.js
 const HISTORY_DAYS = 30; // how far back the transaction history keeps and shows
 const LEGACY_KEY = "vanilla-register.entries"; // localStorage, before IndexedDB
 const APP_NAME = "Vanilla Register";
-const APP_VERSION = "0.13.3";
+const APP_VERSION = "0.13.4";
 const DEFAULT_ACCOUNT = "Checking";
 
 // Every entry is Follow Up (F) until it is Reconciled (R); blank is not allowed.
@@ -54,8 +54,13 @@ function nextSeq() {
   return lastSeq;
 }
 
+// Register order: by date (yyyy-mm-dd, so plain text order), then the order added.
+function inOrder(a, b) {
+  return a.date < b.date ? -1 : a.date > b.date ? 1 : a.seq - b.seq;
+}
+
 function sortEntries() {
-  entries.sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
+  entries.sort(inOrder);
 }
 
 function request(req) {
@@ -314,7 +319,7 @@ async function openAccount(id, { keepPlace = false } = {}) {
     const loaded = all.filter((e) => e.account === account.id);
     otherEntries = all
       .filter((e) => e.account !== account.id)
-      .sort((a, b) => a.date.localeCompare(b.date) || a.seq - b.seq);
+      .sort(inOrder);
     entries = loaded.map((e) => {
       const fixed = withPayee(e);
       return fixed.status === normalStatus(fixed.status) ? fixed : { ...fixed, status: normalStatus(fixed.status) };
@@ -337,7 +342,6 @@ async function openAccount(id, { keepPlace = false } = {}) {
   }
   // The tab remembers its own account across a refresh; a new tab starts on the account used last anywhere.
   sessionStorage.setItem(TAB_ACCOUNT_KEY, account?.id ?? "");
-  await write((store) => store.put(account?.id ?? null, "currentAccount"), SETTINGS, true);
   showTitle();
   render();
   // Open with the highlighted entry as near the middle of the register as it can go, or, with none, at today: the
@@ -352,6 +356,8 @@ async function openAccount(id, { keepPlace = false } = {}) {
       scroller().scrollTop = scroller().scrollHeight;
     }
   }
+  // Last, so the register is on screen without waiting for it: a sync may be saving to the same store.
+  await write((store) => store.put(account?.id ?? null, "currentAccount"), SETTINGS, true);
 }
 
 const TAB_ACCOUNT_KEY = "vanilla-register.account";
@@ -975,6 +981,14 @@ function fillSuggestions(listId, field, minCount = 2) {
   $(listId).replaceChildren(...top.map((s) => new Option(s.text)));
 }
 
+// Counting every entry's payee, notes and category takes a moment on a phone, and nobody needs the lists until they
+// type, so a render shows the register first and fills them just after.
+let suggestionsTimer = null;
+function queueSuggestions() {
+  clearTimeout(suggestionsTimer);
+  suggestionsTimer = setTimeout(refreshSuggestions, 50);
+}
+
 function refreshSuggestions() {
   fillSuggestions("payee-list", "payee");
   // The other accounts come first among payees, marked as transfers: picking one makes the entry a transfer,
@@ -1083,7 +1097,7 @@ function render() {
   let balance = 0;
   let current = 0;
 
-  const reports = checkpoints.map((cp) => checkpointReport(cp));
+  const reports = checkpointReports();
   const changedIds = new Set(reports.flatMap((r) => r.changedIds));
   // A checkpoint's divider goes after the last row it covers; one that covers none goes first.
   const dividersAfter = new Map(); // entry index (-1 = before the first row) -> reports
@@ -1118,7 +1132,7 @@ function render() {
 
   setAmount($("current-balance"), current);
   setAmount($("future-balance"), balance);
-  refreshSuggestions();
+  queueSuggestions();
 
   const due = entries.filter((e) => e.date <= today && e.status === "F").length;
   const bar = $("status-text");
@@ -1407,38 +1421,54 @@ async function removeCheckpoint(cp) {
 
 // What changed in a checkpoint's span since it was accepted: rows added, changed (date or amount), moved out,
 // or deleted. Changes in earlier spans show there, and here only as the total being off.
-function checkpointReport(cp) {
-  const prev = previousCheckpoint(cp);
-  const inside = entries.filter((e) => inSpan(cp, e, prev));
-  const changes = [];
-  const changedIds = [];
-  for (const e of inside) {
-    const was = cp.snapshot[e.id];
-    if (!was) {
-      changes.push(`Added: ${e.date} ${e.payee} ${amountText(e)}`);
-      changedIds.push(e.id);
-    } else if (was.date !== e.date || was.debit !== e.debit || was.credit !== e.credit) {
-      const parts = [];
-      if (was.date !== e.date) parts.push(`date ${was.date} → ${e.date}`);
-      if (was.debit !== e.debit || was.credit !== e.credit) parts.push(`amount ${amountText(was)} → ${amountText(e)}`);
-      changes.push(`Changed: ${e.payee}, ${parts.join(", ")}`);
-      changedIds.push(e.id);
+// One report per checkpoint. The entries and the checkpoints are both in register order, so each checkpoint covers the
+// entries up to one place in the list, and one walk down the list finds them all.
+function checkpointReports() {
+  let end = 0; // how many entries the checkpoint covers
+  let total = 0; // and their sum
+  let accepted = 0; // the sum of the snapshots up to this checkpoint
+  let start = 0; // where its span begins: the end of the checkpoint before it
+  let byId = null;
+  return checkpoints.map((cp, i) => {
+    const before = checkpoints[i - 1];
+    if (before && !samePlace(before, cp)) start = end;
+    for (; end < entries.length && covers(cp, entries[end]); end++) total += entries[end].credit - entries[end].debit;
+    // Checkpoints at the same place each vouch for the snapshots of all of them.
+    if (!before || !samePlace(before, cp))
+      for (let k = i; k < checkpoints.length && samePlace(checkpoints[k], cp); k++) accepted += snapshotSum(checkpoints[k].snapshot);
+    const inside = entries.slice(start, end);
+    const changes = [];
+    const changedIds = [];
+    for (const e of inside) {
+      const was = cp.snapshot[e.id];
+      if (!was) {
+        changes.push(`Added: ${e.date} ${e.payee} ${amountText(e)}`);
+        changedIds.push(e.id);
+      } else if (was.date !== e.date || was.debit !== e.debit || was.credit !== e.credit) {
+        const parts = [];
+        if (was.date !== e.date) parts.push(`date ${was.date} → ${e.date}`);
+        if (was.debit !== e.debit || was.credit !== e.credit) parts.push(`amount ${amountText(was)} → ${amountText(e)}`);
+        changes.push(`Changed: ${e.payee}, ${parts.join(", ")}`);
+        changedIds.push(e.id);
+      }
     }
-  }
-  const insideIds = new Set(inside.map((e) => e.id));
-  for (const [id, was] of Object.entries(cp.snapshot)) {
-    if (insideIds.has(id)) continue;
-    const now = entries.find((e) => e.id === id);
-    changes.push(
-      now
-        ? `Moved out: ${was.payee} ${amountText(was)}, date ${was.date} → ${now.date}`
-        : `Deleted: ${was.date} ${was.payee} ${amountText(was)}`
-    );
-  }
-  const covered = entries.filter((e) => covers(cp, e));
-  const lastIndex = covered.length ? entries.indexOf(covered[covered.length - 1]) : -1;
-  const balance = acceptedBalance(cp);
-  return { cp, changes, changedIds, balance, off: sumOf(covered) - balance, lastIndex };
+    const insideIds = new Set(inside.map((e) => e.id));
+    for (const [id, was] of Object.entries(cp.snapshot)) {
+      if (insideIds.has(id)) continue;
+      byId ??= new Map(entries.map((e) => [e.id, e]));
+      const now = byId.get(id);
+      changes.push(
+        now
+          ? `Moved out: ${was.payee} ${amountText(was)}, date ${was.date} → ${now.date}`
+          : `Deleted: ${was.date} ${was.payee} ${amountText(was)}`
+      );
+    }
+    return { cp, changes, changedIds, balance: accepted, off: total - accepted, lastIndex: end - 1 };
+  });
+}
+
+function samePlace(a, b) {
+  return a.date === b.date && a.seq === b.seq;
 }
 
 function checkpointRow(r) {
@@ -1842,9 +1872,13 @@ function isMobile() {
   return mobileQuery.matches;
 }
 
+// Made once: setting up a date format takes far longer than using it, and every card and month heading needs one.
+const SHORT_DATE = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
+const MONTH_NAME = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
+
 function shortDate(date) {
   const [y, m, d] = date.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return SHORT_DATE.format(new Date(y, m - 1, d));
 }
 
 // One entry's row: the row as shown, or its fields while it is being edited in place.
@@ -2144,7 +2178,7 @@ function monthRow(date) {
   tr.className = "month";
   const td = document.createElement("td");
   td.colSpan = 8;
-  td.textContent = new Date(y, m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  td.textContent = MONTH_NAME.format(new Date(y, m - 1, 1));
   tr.append(td);
   return tr;
 }

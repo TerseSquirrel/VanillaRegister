@@ -53,7 +53,7 @@ let tokenClient = null;
 let syncTimer = null;
 let syncRunning = null; // the sync in flight
 let syncAgain = false; // a change arrived while one ran
-let applyingRemote = false;
+let applyingRemote = false; // true only while the write of what came from Drive reports that it finished
 let otherTabWrote = false; // another tab saved something since this tab last compared everything
 let changeCount = 0; // changes saved here since the page opened
 let syncedCount = 0; // how many of them the last finished sync carried up
@@ -81,25 +81,38 @@ async function localSnapshot() {
   return { accounts: list, entries: all, checkpoints: cps, history: hist };
 }
 
-// A record as text with its keys sorted, so the same record compares equal however it was built.
-function canon(value) {
-  return JSON.stringify(value, (_, v) =>
-    v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v
-  );
+// Do two records (or stamps, or lists) hold the same data? The order of their keys does not matter, and a key set to
+// undefined counts as missing. Comparing them directly, not as text, keeps a register of 10,000 entries quick.
+function same(a, b) {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+  for (const k in a) if (!same(a[k], b[k])) return false;
+  for (const k in b) if (a[k] === undefined && b[k] !== undefined) return false;
+  return true;
+}
+
+function byIdMap(list) {
+  return new Map((list ?? []).map((r) => [r.id, r]));
 }
 
 function sameData(a, b) {
   return SYNC_KINDS.every((k) => {
-    const ka = new Map((a?.[k] ?? []).map((r) => [r.id, canon(r)]));
+    const ka = byIdMap(a?.[k]);
     const kb = b?.[k] ?? [];
-    return ka.size === kb.length && kb.every((r) => ka.get(r.id) === canon(r));
+    return ka.size === kb.length && kb.every((r) => same(ka.get(r.id), r));
   });
+}
+
+// Comparing a large register takes a moment. Between the steps of a sync the page gets a turn, so a tap or a key
+// pressed meanwhile is answered. A hidden page has nobody to wait for, and may not be given long to finish.
+function giveWay() {
+  return document.hidden ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve));
 }
 
 const GONE_KEEP = 180 * 24 * 3600 * 1000; // how long a deletion is remembered
 
 function sameMeta(a, b) {
-  return canon({ stamps: a?.stamps ?? {}, gone: a?.gone ?? {} }) === canon({ stamps: b?.stamps ?? {}, gone: b?.gone ?? {} });
+  return same(a?.stamps ?? {}, b?.stamps ?? {}) && same(a?.gone ?? {}, b?.gone ?? {});
 }
 
 // History records as read from Drive: only whole ones, in the shape history.js writes.
@@ -133,15 +146,15 @@ function withLocalMeta(base, local, now = Date.now()) {
   const stamps = {};
   const gone = {};
   for (const k of SYNC_KINDS) {
-    const before = new Map((base?.[k] ?? []).map((r) => [r.id, canon(r)]));
+    const before = byIdMap(base?.[k]);
     const was = base?.stamps?.[k] ?? {};
     stamps[k] = {};
-    for (const r of local[k]) stamps[k][r.id] = before.get(r.id) === canon(r) ? was[r.id] ?? 0 : now;
+    for (const r of local[k]) stamps[k][r.id] = same(before.get(r.id), r) ? was[r.id] ?? 0 : now;
     gone[k] = { ...(base?.gone?.[k] ?? {}) };
     const here = new Set(local[k].map((r) => r.id));
     // A history record past HISTORY_DAYS was dropped for its age, everywhere alike: no deletion to pass on.
     const cutoff = historyCutoff(now);
-    const aged = (id) => k === "history" && base[k].find((r) => r.id === id).at < cutoff;
+    const aged = (id) => k === "history" && before.get(id).at < cutoff;
     for (const id of before.keys()) if (!here.has(id) && !aged(id)) gone[k][id] = now;
   }
   return { ...local, stamps, gone };
@@ -152,8 +165,7 @@ function withLocalMeta(base, local, now = Date.now()) {
 function mergeSync(base, local, remote, now = Date.now()) {
   const out = { stamps: {}, gone: {} };
   for (const k of SYNC_KINDS) {
-    const index = (data) => new Map((data?.[k] ?? []).map((r) => [r.id, r]));
-    const [b, l, r] = [index(base), index(local), index(remote)];
+    const [b, l, r] = [byIdMap(base?.[k]), byIdMap(local?.[k]), byIdMap(remote?.[k])];
     const [ls, rs, lg, rg] = [local.stamps, remote.stamps, local.gone, remote.gone].map((m) => m?.[k] ?? {});
     const merged = [];
     const stamps = {};
@@ -164,10 +176,9 @@ function mergeSync(base, local, remote, now = Date.now()) {
       let pick = lr ?? rr;
       let at = lr ? lt : rt;
       if (lr && rr) {
-        const same = canon(lr) === canon(rr);
-        if (same) at = Math.max(lt, rt);
+        if (same(lr, rr)) at = Math.max(lt, rt);
         else if (rt > lt) [pick, at] = [rr, rt];
-        else if (rt === lt && b.get(id) && canon(lr) === canon(b.get(id))) pick = rr; // no stamps to go by: the side that changed wins
+        else if (rt === lt && b.get(id) && same(lr, b.get(id))) pick = rr; // no stamps to go by: the side that changed wins
       }
       const deleted = Math.max(lg[id] ?? -Infinity, rg[id] ?? -Infinity);
       if (k === "history" && pick?.at < cutoff) continue; // too old to keep
@@ -197,22 +208,35 @@ function mergeSync(base, local, remote, now = Date.now()) {
   return out;
 }
 
-async function applyLocal(data) {
-  applyingRemote = true;
-  try {
-    const tx = db.transaction([STORE, CHECKPOINTS, ACCOUNTS, HISTORY], "readwrite");
-    for (const name of [STORE, CHECKPOINTS, ACCOUNTS, HISTORY]) tx.objectStore(name).clear();
-    data.history.forEach((r) => tx.objectStore(HISTORY).put(r));
-    data.accounts.forEach((a) => tx.objectStore(ACCOUNTS).put(a));
-    data.entries.forEach((e) => tx.objectStore(STORE).put(e));
-    data.checkpoints.forEach((cp) => tx.objectStore(CHECKPOINTS).put(cp));
-    await finished(tx);
-  } finally {
-    applyingRemote = false;
+// Save here what came from Drive: only the records that differ from the ones this sync read (local). Someone may
+// have changed a record since that read, so each one is read again in the same transaction, and if any is no longer
+// what the sync compared, nothing is written. Returns false then, and the sync has to start over from the change.
+// Every other record is left alone, so an edit saved meanwhile stays and goes up with the next sync.
+async function applyLocal(local, merged) {
+  const stores = { accounts: ACCOUNTS, entries: STORE, checkpoints: CHECKPOINTS, history: HISTORY };
+  const changes = [];
+  for (const k of SYNC_KINDS) {
+    const [was, now] = [byIdMap(local[k]), byIdMap(merged[k])];
+    for (const [id, r] of now) if (!same(was.get(id), r)) changes.push({ name: stores[k], id, was: was.get(id), now: r });
+    for (const [id, r] of was) if (!now.has(id)) changes.push({ name: stores[k], id, was: r });
   }
-  lastSeq = Math.max(lastSeq, ...data.entries.map((e) => e.seq));
+  const tx = db.transaction(Object.values(stores), "readwrite");
+  const current = await Promise.all(changes.map((c) => request(tx.objectStore(c.name).get(c.id))));
+  if (!changes.every((c, i) => same(c.was, current[i]))) return false;
+  for (const c of changes) {
+    if (c.now) tx.objectStore(c.name).put(c.now);
+    else tx.objectStore(c.name).delete(c.id);
+  }
+  // Around finished()'s own handler, which tells the history and the sync of a change saved here: this one is not,
+  // but one saved by hand while this is being written is.
+  tx.addEventListener("complete", () => (applyingRemote = true));
+  const done = finished(tx);
+  tx.addEventListener("complete", () => (applyingRemote = false));
+  await done;
+  for (const e of merged.entries) lastSeq = Math.max(lastSeq, e.seq);
   reloadPending = true; // the same reload another tab's change gets; it waits for an edit in progress
   reloadIfIdle();
+  return true;
 }
 
 // ── Google ──────────────────────────────────────────────────────────────────
@@ -386,7 +410,9 @@ async function runSync() {
     }
   }
   otherTabWrote = false;
-  const local = withLocalMeta(syncState.base, await localSnapshot());
+  const snapshot = await localSnapshot();
+  await giveWay();
+  const local = withLocalMeta(syncState.base, snapshot);
   if (!syncState.fileId) {
     const found = await findDriveFile();
     if (found) {
@@ -401,10 +427,17 @@ async function runSync() {
   }
   const version = await driveVersion(syncState.fileId);
   const remote = version === syncState.version ? syncState.base : await readDriveFile(syncState.fileId);
+  await giveWay();
   const merged = mergeSync(syncState.base, local, remote);
-  if (!sameData(merged, local)) await applyLocal(merged);
+  await giveWay();
+  if (!sameData(merged, local) && !(await applyLocal(local, merged))) {
+    syncAgain = true; // a record both sides changed was saved here meanwhile: compare again with that in it
+    return;
+  }
+  await giveWay();
   let newVersion = version;
   if (!sameData(merged, remote) || !sameMeta(merged, remote)) newVersion = (await updateDriveFile(syncState.fileId, merged)).version;
+  await giveWay();
   Object.assign(syncState, { version: newVersion, base: merged });
   await saveSyncState();
   syncedCount = carried;
